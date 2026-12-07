@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Soccer: Neon League — Street Soccer 7v7</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05081c; }
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  #game { display: block; width: 1280px; height: 480px; background: #0a1030; }
+  .hud-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="480"></canvas>
+<div class="hud-hidden">
+  <span id="scoreboard"></span>
+  <span id="clock"></span>
+  <span id="stamina"></span>
+</div>
+<script src="js/engine.js"></script>
+<script src="js/input.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/match.js"></script>
+<script src="js/teams.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/tournament.js"></script>
+<script src="js/commentary.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/boot.js"></script>
+</body>
+</html>
