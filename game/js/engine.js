@@ -4,21 +4,6 @@
 // goal kicks. stepBallPhysics moves the ball; resolveBoardBounce and
 // resolveGoalLineOut settle what happens at the edges.
 
-var VIEW_W = 1280;
-var VIEW_H = 480;
-var PITCH = { x0: 96, x1: 1184, y0: 84, y1: 436 };
-var PITCH_W = PITCH.x1 - PITCH.x0;
-var PITCH_H = PITCH.y1 - PITCH.y0;
-var MID_X = (PITCH.x0 + PITCH.x1) / 2;
-var MID_Y = (PITCH.y0 + PITCH.y1) / 2;
-var GOAL_HALF = 46;               // half the goal mouth, in pixels
-var POST_R = 5;
-var BALL_R = 8;
-var PLAYER_R = 12;
-var STEP = 1 / 60;
-var HALF_REAL_SECONDS = 90;       // one half of real play
-var SOCCER_HALF_SECONDS = 45 * 60; // shown on the clock as 45:00
-
 // stepBallPhysics advances the ball one fixed step: owner dribbling,
 // free flight with friction and height, posts, boards and goal lines.
 function stepBallPhysics(dt) {
@@ -105,6 +90,22 @@ function resolveGoalLineOut() {
     else awardGoalKick(defendingSide);
   }
 }
+
+// World constants sit after the physics functions so the movement rules lead the file.
+var VIEW_W = 1280;
+var VIEW_H = 480;
+var PITCH = { x0: 96, x1: 1184, y0: 84, y1: 436 };
+var PITCH_W = PITCH.x1 - PITCH.x0;
+var PITCH_H = PITCH.y1 - PITCH.y0;
+var MID_X = (PITCH.x0 + PITCH.x1) / 2;
+var MID_Y = (PITCH.y0 + PITCH.y1) / 2;
+var GOAL_HALF = 46;               // half the goal mouth, in pixels
+var POST_R = 5;
+var BALL_R = 8;
+var PLAYER_R = 12;
+var STEP = 1 / 60;
+var HALF_REAL_SECONDS = 90;       // one half of real play
+var SOCCER_HALF_SECONDS = 45 * 60; // shown on the clock as 45:00
 
 // mulberry32: tiny seeded generator so screenshot staging and simulated
 // results repeat exactly for a given seed.
