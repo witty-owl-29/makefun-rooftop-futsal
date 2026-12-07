@@ -19,6 +19,93 @@ var STEP = 1 / 60;
 var HALF_REAL_SECONDS = 90;       // one half of real play
 var SOCCER_HALF_SECONDS = 45 * 60; // shown on the clock as 45:00
 
+// stepBallPhysics advances the ball one fixed step: owner dribbling,
+// free flight with friction and height, posts, boards and goal lines.
+function stepBallPhysics(dt) {
+  var b = R.ball;
+  if (!b) return;
+  b.trail.push({ x: b.x, y: b.y, z: b.z });
+  if (b.trail.length > 14) b.trail.shift();
+
+  if (b.owner) {
+    var o = b.owner;
+    var lead = 16;
+    var tx = o.x + o.faceX * lead, ty = o.y + o.faceY * lead;
+    b.x = lerp(b.x, tx, 0.55); b.y = lerp(b.y, ty, 0.55);
+    b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0;
+    R.possessionTicks[o.side]++;
+    return;
+  }
+
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  var drag = Math.pow(0.30, dt); // rooftop surface friction
+  b.vx *= drag; b.vy *= drag;
+  if (b.z > 0 || b.vz > 0) {
+    b.vz -= 760 * dt; b.z += b.vz * dt;
+    if (b.z < 0) { b.z = 0; b.vz = Math.abs(b.vz) > 120 ? -b.vz * 0.42 : 0; }
+  }
+  if (Math.abs(b.vx) < 4 && Math.abs(b.vy) < 4) { b.vx = 0; b.vy = 0; }
+
+  resolvePostBounce();
+  resolveBoardBounce();
+  resolveGoalLineOut();
+  tryCollectBall();
+}
+
+// resolveBoardBounce keeps the ball in play off the long-side boards:
+// the street-soccer bank pass. Speed keeps 74% through the bounce.
+function resolveBoardBounce() {
+  var b = R.ball;
+  if (b.y < PITCH.y0 + BALL_R) { b.y = PITCH.y0 + BALL_R; b.vy = Math.abs(b.vy) * 0.74; playBoardThud(); }
+  if (b.y > PITCH.y1 - BALL_R) { b.y = PITCH.y1 - BALL_R; b.vy = -Math.abs(b.vy) * 0.74; playBoardThud(); }
+}
+
+function resolvePostBounce() {
+  var b = R.ball;
+  var posts = [
+    { x: PITCH.x0, y: MID_Y - GOAL_HALF }, { x: PITCH.x0, y: MID_Y + GOAL_HALF },
+    { x: PITCH.x1, y: MID_Y - GOAL_HALF }, { x: PITCH.x1, y: MID_Y + GOAL_HALF },
+  ];
+  for (var i = 0; i < posts.length; i++) {
+    var p = posts[i];
+    var d = dist(b.x, b.y, p.x, p.y);
+    if (d < BALL_R + POST_R && d > 0.001) {
+      var nx = (b.x - p.x) / d, ny = (b.y - p.y) / d;
+      var dot = b.vx * nx + b.vy * ny;
+      b.vx = (b.vx - 2 * dot * nx) * 0.82;
+      b.vy = (b.vy - 2 * dot * ny) * 0.82;
+      b.x = p.x + nx * (BALL_R + POST_R + 0.5);
+      b.y = p.y + ny * (BALL_R + POST_R + 0.5);
+      playPostPing();
+      pushTicker('Off the post! So close.');
+    }
+  }
+}
+
+// resolveGoalLineOut settles the goal lines: inside the mouth is a goal,
+// outside it is a corner or a goal kick by the last touch.
+function resolveGoalLineOut() {
+  var b = R.ball;
+  if (b.dead) return;
+  var inMouth = b.y > MID_Y - GOAL_HALF + 2 && b.y < MID_Y + GOAL_HALF - 2;
+  if (b.x < PITCH.x0 - 4 || b.x > PITCH.x1 + 4) {
+    var leftGoal = b.x < PITCH.x0 - 4;
+    var defendingSide = (R.dir[0] > 0) === leftGoal ? 0 : 1;
+    if (inMouth && b.z < 60) {
+      b.dead = true;
+      b.x = leftGoal ? PITCH.x0 - 18 : PITCH.x1 + 18;
+      b.vx = 0; b.vy = 0;
+      R.netWobble[leftGoal ? 0 : 1] = 1;
+      awardGoal(1 - defendingSide);
+      return;
+    }
+    if (inMouth && b.z >= 60) { /* sailed over the bar */ }
+    b.dead = true;
+    if (b.lastTouch === defendingSide) awardCorner(1 - defendingSide, leftGoal, b.y < MID_Y);
+    else awardGoalKick(defendingSide);
+  }
+}
+
 // mulberry32: tiny seeded generator so screenshot staging and simulated
 // results repeat exactly for a given seed.
 function makeRng(seed) {
@@ -150,93 +237,6 @@ function placeKickoff(kickSide) {
   R.ball.x = MID_X; R.ball.y = MID_Y;
   if (kickSide === R.playerTeam) R.controlled = 6;
   R.freeKick = null;
-}
-
-// stepBallPhysics advances the ball one fixed step: owner dribbling,
-// free flight with friction and height, posts, boards and goal lines.
-function stepBallPhysics(dt) {
-  var b = R.ball;
-  if (!b) return;
-  b.trail.push({ x: b.x, y: b.y, z: b.z });
-  if (b.trail.length > 14) b.trail.shift();
-
-  if (b.owner) {
-    var o = b.owner;
-    var lead = 16;
-    var tx = o.x + o.faceX * lead, ty = o.y + o.faceY * lead;
-    b.x = lerp(b.x, tx, 0.55); b.y = lerp(b.y, ty, 0.55);
-    b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0;
-    R.possessionTicks[o.side]++;
-    return;
-  }
-
-  b.x += b.vx * dt; b.y += b.vy * dt;
-  var drag = Math.pow(0.30, dt); // rooftop surface friction
-  b.vx *= drag; b.vy *= drag;
-  if (b.z > 0 || b.vz > 0) {
-    b.vz -= 760 * dt; b.z += b.vz * dt;
-    if (b.z < 0) { b.z = 0; b.vz = Math.abs(b.vz) > 120 ? -b.vz * 0.42 : 0; }
-  }
-  if (Math.abs(b.vx) < 4 && Math.abs(b.vy) < 4) { b.vx = 0; b.vy = 0; }
-
-  resolvePostBounce();
-  resolveBoardBounce();
-  resolveGoalLineOut();
-  tryCollectBall();
-}
-
-// resolveBoardBounce keeps the ball in play off the long-side boards:
-// the street-soccer bank pass. Speed keeps 74% through the bounce.
-function resolveBoardBounce() {
-  var b = R.ball;
-  if (b.y < PITCH.y0 + BALL_R) { b.y = PITCH.y0 + BALL_R; b.vy = Math.abs(b.vy) * 0.74; playBoardThud(); }
-  if (b.y > PITCH.y1 - BALL_R) { b.y = PITCH.y1 - BALL_R; b.vy = -Math.abs(b.vy) * 0.74; playBoardThud(); }
-}
-
-function resolvePostBounce() {
-  var b = R.ball;
-  var posts = [
-    { x: PITCH.x0, y: MID_Y - GOAL_HALF }, { x: PITCH.x0, y: MID_Y + GOAL_HALF },
-    { x: PITCH.x1, y: MID_Y - GOAL_HALF }, { x: PITCH.x1, y: MID_Y + GOAL_HALF },
-  ];
-  for (var i = 0; i < posts.length; i++) {
-    var p = posts[i];
-    var d = dist(b.x, b.y, p.x, p.y);
-    if (d < BALL_R + POST_R && d > 0.001) {
-      var nx = (b.x - p.x) / d, ny = (b.y - p.y) / d;
-      var dot = b.vx * nx + b.vy * ny;
-      b.vx = (b.vx - 2 * dot * nx) * 0.82;
-      b.vy = (b.vy - 2 * dot * ny) * 0.82;
-      b.x = p.x + nx * (BALL_R + POST_R + 0.5);
-      b.y = p.y + ny * (BALL_R + POST_R + 0.5);
-      playPostPing();
-      pushTicker('Off the post! So close.');
-    }
-  }
-}
-
-// resolveGoalLineOut settles the goal lines: inside the mouth is a goal,
-// outside it is a corner or a goal kick by the last touch.
-function resolveGoalLineOut() {
-  var b = R.ball;
-  if (b.dead) return;
-  var inMouth = b.y > MID_Y - GOAL_HALF + 2 && b.y < MID_Y + GOAL_HALF - 2;
-  if (b.x < PITCH.x0 - 4 || b.x > PITCH.x1 + 4) {
-    var leftGoal = b.x < PITCH.x0 - 4;
-    var defendingSide = (R.dir[0] > 0) === leftGoal ? 0 : 1;
-    if (inMouth && b.z < 60) {
-      b.dead = true;
-      b.x = leftGoal ? PITCH.x0 - 18 : PITCH.x1 + 18;
-      b.vx = 0; b.vy = 0;
-      R.netWobble[leftGoal ? 0 : 1] = 1;
-      awardGoal(1 - defendingSide);
-      return;
-    }
-    if (inMouth && b.z >= 60) { /* sailed over the bar */ }
-    b.dead = true;
-    if (b.lastTouch === defendingSide) awardCorner(1 - defendingSide, leftGoal, b.y < MID_Y);
-    else awardGoalKick(defendingSide);
-  }
 }
 
 // tryCollectBall lets a nearby player take a loose ball: the intended

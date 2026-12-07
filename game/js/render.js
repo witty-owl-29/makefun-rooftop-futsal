@@ -40,13 +40,14 @@ function drawSkyline() {
     var win = SKYLINE_WINDOWS[w];
     ctx.fillRect(win.x, win.y, 3, 4);
   }
-  // neon sign
+  // neon sign, parked between the scoreboard bug and the cover title
+  // banner so neither overlay ever clips its letters
   ctx.save();
   ctx.shadowColor = '#19d3e6'; ctx.shadowBlur = 16;
   ctx.fillStyle = '#bffbff';
   ctx.font = 'bold 17px Arial';
   ctx.textAlign = 'center';
-  ctx.fillText('NEON LEAGUE', MID_X, 30);
+  ctx.fillText('NEON LEAGUE', MID_X - 168, 30);
   ctx.restore();
   // floodlight cones
   ctx.save();
@@ -334,20 +335,50 @@ function drawPassArrow() {
 }
 
 // drawBallTrail lays the ball's recent path as a thick fading ribbon —
-// the still-image proof that a pass travels and a shot rises.
+// the still-image proof that a pass travels and a shot rises. A shot
+// (fast ball, or the goal freeze) gets a brighter, thicker arc with a
+// glowing head so its flight reads from the shooter's foot to the net.
 function drawBallTrail() {
   var b = R.ball;
   if (!b || b.trail.length < 2) return;
+  var speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+  var shooting = R.shotStaging === 'goal' || R.phase === 'goal' || speed > 380;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  if (shooting) {
+    // warm under-glow beneath the whole arc
+    ctx.strokeStyle = 'rgba(255,210,31,0.38)';
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    for (var g = 0; g < b.trail.length; g++) {
+      var gp = b.trail[g];
+      if (g === 0) ctx.moveTo(gp.x, gp.y - gp.z * 0.55);
+      else ctx.lineTo(gp.x, gp.y - gp.z * 0.55);
+    }
+    ctx.stroke();
+  }
   for (var i = 1; i < b.trail.length; i++) {
     var t = i / b.trail.length;
-    ctx.strokeStyle = 'rgba(255,255,255,' + (t * 0.72).toFixed(2) + ')';
-    ctx.lineWidth = 3 + t * 6;
+    if (shooting) {
+      ctx.strokeStyle = 'rgba(255,246,190,' + (0.55 + t * 0.45).toFixed(2) + ')';
+      ctx.lineWidth = 8 + t * 5;
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.38 + t * 0.58).toFixed(2) + ')';
+      ctx.lineWidth = 5 + t * 5;
+    }
     ctx.beginPath();
     ctx.moveTo(b.trail[i - 1].x, b.trail[i - 1].y - b.trail[i - 1].z * 0.55);
     ctx.lineTo(b.trail[i].x, b.trail[i].y - b.trail[i].z * 0.55);
+    ctx.stroke();
+  }
+  if (shooting) {
+    // bright head where the shot ends, haloing the ball in the net
+    var head = b.trail[b.trail.length - 1];
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath(); ctx.arc(head.x, head.y - head.z * 0.55, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffd21f';
+    ctx.lineWidth = 3;
     ctx.stroke();
   }
   ctx.restore();

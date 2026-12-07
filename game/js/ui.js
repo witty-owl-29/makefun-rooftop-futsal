@@ -52,23 +52,40 @@ function drawScoreboardBug() {
   ctx.font = 'bold 12px Arial';
   ctx.fillStyle = '#9fd8ff';
   ctx.fillText(halfLabel(), x + 264, y + 48);
-  drawCardIcons(x + 30, y + 40, 0);
-  drawCardIcons(x + 140, y + 40, 1);
+  drawCardIcons(x + 30, y + 36, 0);
+  drawCardIcons(x + 140, y + 36, 1);
 }
 
+// drawCardIcons shows each side's bookings under its abbreviation:
+// one outlined card per colour, with a count when there is more than
+// one, so the bookings read as cards even at contact-sheet size.
 function drawCardIcons(x, y, side) {
   var st = R.stats ? R.stats[side] : { yellows: 0, reds: 0 };
-  var cx = x;
-  for (var i = 0; i < st.yellows; i++) {
-    ctx.fillStyle = '#ffd21f';
-    ctx.fillRect(cx, y - 8, 7, 10);
-    cx += 10;
+  var cx = drawCardChip(x, y, '#ffd21f', st.yellows);
+  drawCardChip(cx, y, '#e64545', st.reds);
+}
+
+// drawCardChip draws a single 11x14 card with a dark outline and a
+// light edge, plus a bold count for repeat bookings. Returns the x
+// just past what it drew.
+function drawCardChip(x, y, color, count) {
+  if (!count) return x;
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, 11, 14);
+  ctx.strokeStyle = '#0a1428';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x, y, 11, 14);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(x + 2, y + 2, 3, 10);
+  var next = x + 15;
+  if (count > 1) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px Arial';
+    ctx.textAlign = 'left';
+    ctx.fillText('×' + count, next, y + 12);
+    next += 24;
   }
-  for (var j = 0; j < st.reds; j++) {
-    ctx.fillStyle = '#e64545';
-    ctx.fillRect(cx, y - 8, 7, 10);
-    cx += 10;
-  }
+  return next + 4;
 }
 
 function drawTitleBanner() {
