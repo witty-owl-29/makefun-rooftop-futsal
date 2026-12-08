@@ -9,6 +9,8 @@ export function makeInput(canvas) {
     passPressed: false, throughPressed: false,
     shootHeld: false, shootReleased: false,
     switchPressed: false, tacklePressed: false,
+    skillPressed: false, formationPressed: false, subPressed: false,
+    upPressed: false, downPressed: false,
     pausePressed: false, confirmPressed: false,
     leftPressed: false, rightPressed: false,
     mouseX: 0, mouseY: 0, mouseDown: false,
@@ -47,6 +49,11 @@ export function makeInput(canvas) {
       state.shootReleased = shootWasHeld && !state.shootHeld;
       shootWasHeld = state.shootHeld;
       state.switchPressed = pressed.has(' ');
+      state.skillPressed = pressed.has('e');
+      state.formationPressed = pressed.has('q');
+      state.subPressed = pressed.has('t');
+      state.upPressed = pressed.has('arrowup') || pressed.has('w');
+      state.downPressed = pressed.has('arrowdown') || pressed.has('s');
       state.tacklePressed = pressed.has('v') || pressed.has('z');
       state.pausePressed = pressed.has('p') || pressed.has('tab');
       state.confirmPressed = pressed.has('enter') || pressed.has(' ');

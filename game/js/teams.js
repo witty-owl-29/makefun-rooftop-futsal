@@ -144,8 +144,6 @@ export const TEAMS = [
   },
 ];
 
-// Formation slots in pitch fractions (x: 0 own goal → 1 attack, y: 0 top → 1 bottom).
-// Slot order matches the starter list order in each squad: GK, DF..., MF..., FW...
 export const FORMATIONS = {
   '2-3-1': [
     [0.04, 0.50],
@@ -165,6 +163,12 @@ export const FORMATIONS = {
     [0.44, 0.32], [0.44, 0.68],
     [0.68, 0.34], [0.68, 0.66],
   ],
+};
+
+export const FORMATION_LABELS = {
+  '2-3-1': '2-3-1 · BALANCED',
+  '3-2-1': '3-2-1 · LOW BLOCK',
+  '2-2-2': '2-2-2 · ALL-OUT ATTACK',
 };
 
 export function teamById(id) {

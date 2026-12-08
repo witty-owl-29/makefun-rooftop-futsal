@@ -16,6 +16,7 @@ export const DIFFICULTIES = [
     speedScale: 0.86,         // AI top-speed multiplier
     passErrorRate: 0.16,      // share of AI passes sprayed to nobody
     tackleAggression: 0.30,
+    skillRate: 0.05,          // chance an AI carrier attempts a stepover under pressure
     bars: { Reaction: 2, Pressing: 2, Shooting: 2, Keeper: 2 },
   },
   {
@@ -30,6 +31,7 @@ export const DIFFICULTIES = [
     speedScale: 0.97,
     passErrorRate: 0.08,
     tackleAggression: 0.55,
+    skillRate: 0.25,
     bars: { Reaction: 3, Pressing: 3, Shooting: 3, Keeper: 3 },
   },
   {
@@ -44,6 +46,7 @@ export const DIFFICULTIES = [
     speedScale: 1.06,
     passErrorRate: 0.03,
     tackleAggression: 0.82,
+    skillRate: 0.5,
     bars: { Reaction: 5, Pressing: 5, Shooting: 4, Keeper: 5 },
   },
 ];
@@ -52,6 +55,4 @@ export function difficultyById(id) {
   return DIFFICULTIES.find((d) => d.id === id) ?? DIFFICULTIES[1];
 }
 
-// The human team's AI teammates always play at Pro level so the chosen difficulty
-// describes the opposition, the way a league ladder would.
 export const TEAMMATE_AI = difficultyById('pro');

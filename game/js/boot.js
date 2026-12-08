@@ -7,7 +7,8 @@ import { DIFFICULTIES, difficultyById } from './difficulty.js';
 import { Match, makeBracket, advanceBracket } from './match.js';
 import { PITCH, TICK } from './engine.js';
 import { makeInput } from './input.js';
-import { buildCrowd, drawRooftop, drawPitch, drawCrowd, drawCrowdBanner, drawPlayerFigure, drawRefereeFigure, drawAssistantFigure, drawFourthFigure, drawBall, drawPassArrow, drawShotPowerMeter, drawConfetti, drawMomentumBar, drawEventFeed, drawPhaseBanner, drawBroadcastBug, VIEW } from './render.js';
+import { cameraForMatch, applyCamera, drawTurfApron } from './camera.js';
+import { buildCrowd, drawRooftop, drawPitch, drawCrowd, drawCrowdBanner, drawPlayerFigure, drawRefereeFigure, drawAssistantFigure, drawFourthFigure, drawBall, drawPassArrow, drawPassTrail, drawShotPowerMeter, drawConfetti, drawMomentumBar, drawEventFeed, drawPhaseBanner, drawBroadcastBug, setOfficialScale, VIEW } from './render.js';
 import { drawDifficultySelect, drawTacticsBoard, drawFullTimeScreen, drawShootoutHud, drawBracketStrip, drawPauseHint } from './ui.js';
 import { playWhistle, playKick, playCrowdCheer } from './audio.js';
 
@@ -21,6 +22,8 @@ const specsById = Object.fromEntries(TEAMS.map((t) => [t.id, t]));
 const state = {
   screen: 'difficulty',           // difficulty | match | tactics | fulltime
   selectedDifficulty: 1,
+  selectedTeamIndex: 0,
+  cameraOverride: null,           // staged shots pin a broadcast camera
   difficulty: difficultyById(params.get('diff') ?? 'pro'),
   bracket: makeBracket(TEAMS.map((t) => t.id)),
   humanTeamId: 'NEON',
@@ -34,6 +37,17 @@ const state = {
   menuT: 0,
 };
 
+function selectTeam(index) {
+  state.selectedTeamIndex = ((index % TEAMS.length) + TEAMS.length) % TEAMS.length;
+  const mine = TEAMS[state.selectedTeamIndex];
+  const others = TEAMS.filter((t) => t.id !== mine.id);
+  const order = [mine.id, others[0].id, ...others.slice(1).map((t) => t.id)];
+  state.humanTeamId = mine.id;
+  state.bracket = makeBracket(order);
+  state.currentTie = { round: 'QF', a: mine.id, b: others[0].id };
+  state.crowd = buildCrowd(makeRng(seed ^ 0x51ab), [mine, others[0]]);
+}
+
 function startMatch(aId, bId, matchSeed) {
   const rng = makeRng(matchSeed);
   state.match = new Match({
@@ -46,6 +60,7 @@ function startMatch(aId, bId, matchSeed) {
   state.crowd = buildCrowd(makeRng(matchSeed ^ 0x51ab), state.match.teams);
   state.screen = 'match';
   state.hideBug = false;
+  state.cameraOverride = null;
   state.lastPhase = '';
   state.lastEventCount = 0;
 }
@@ -82,8 +97,6 @@ function syncDomHud() {
   const m = state.match;
   const onDifficulty = state.screen === 'difficulty';
   const inShootout = m && (m.phase === 'shootout' || m.phase === 'shootout-end');
-  // Score, clock and difficulty live in the canvas broadcast bug now; the DOM
-  // chips stay hidden so the two never double up.
   document.getElementById('scoreboard').style.display = 'none';
   document.getElementById('clock').style.display = 'none';
   document.getElementById('difficulty-chip').style.display = 'none';
@@ -102,20 +115,26 @@ function drawMatch() {
   if (m.crowdMood === 'wave') {
     drawCrowdBanner(ctx, m.phase === 'fulltime' || m.phase === 'shootout-end' ? 'NEON LEAGUE CHAMPIONS' : 'NEON LEAGUE · ROOFTOP FINAL');
   }
+  const cam = state.cameraOverride ?? cameraForMatch(m);
+  const spriteScale = shot ? 1.35 : 1;
+  setOfficialScale(1.24 * spriteScale);
+  ctx.save();
+  if (cam) {
+    applyCamera(ctx, cam);
+    drawTurfApron(ctx);
+  }
   drawPitch(ctx, m.tickCount * TICK);
-  // the aim arrow shows while the controlled player holds the ball, and stays
-  // up for the delivery he has just struck (a cross still in flight)
+  if (m.passTrailPts) drawPassTrail(ctx, m.passTrailPts);
   if (m.passAim && m.controlled && (m.ball.owner === m.controlled || m.ball.shotBy === m.controlled) && (m.phase === 'play' || m.phase === 'restart')) {
     drawPassArrow(ctx, m.controlled, m.passAim);
   }
-  // Players and officials share one depth-sorted pass so figures overlap
-  // naturally: far assistant behind play, near assistant in front of it.
   const figures = [];
   for (const p of m.players) {
     if (p.sentOff) continue;
     figures.push({ y: p.y, draw: () => drawPlayerFigure(ctx, p, m.teams[p.teamIndex], {
       controlled: p === m.controlled && !m.autoplay,
       hasBall: m.ball.owner === p,
+      scale: spriteScale,
     }) });
   }
   figures.push({ y: m.referee.y, draw: () => drawRefereeFigure(ctx, m.referee) });
@@ -123,9 +142,10 @@ function drawMatch() {
   figures.push({ y: m.fourth.y, draw: () => drawFourthFigure(ctx, m.fourth) });
   figures.sort((a, b) => a.y - b.y);
   for (const f of figures) f.draw();
-  drawBall(ctx, m.ball);
+  drawBall(ctx, m.ball, { scale: spriteScale, glow: !!shot });
   drawConfetti(ctx, m.particles);
   if (m.shotCharge > 0.03 && m.controlled) drawShotPowerMeter(ctx, m.controlled, m.shotCharge);
+  ctx.restore();
   if (!state.hideBug) drawBroadcastBug(ctx, m);
   if (!state.hideBug && m.phase !== 'shootout' && m.phase !== 'shootout-end') {
     drawMomentumBar(ctx, m.momentum, m.teams);
@@ -153,153 +173,148 @@ function audioHooks() {
   state.lastEventCount = m.events.length;
 }
 
-// ---- deterministic screenshot staging ---------------------------------------
 function stageCover() {
   startMatch('NEON', 'FLOD', seed);
   const m = state.match;
   m.half = 2;
-  m.clockSec = 58;                // shows 74:00
+  m.clockSec = 57.97;             // +6 staging ticks -> shows 74:02
   m.score = [2, 1];
-  m.momentum = 0.22;
+  m.momentum = 0.38;
   const byNum = (team, n) => m.players.find((p) => p.teamIndex === team && p.number === n);
-  const taker = byNum(1, 8);      // Novak, has just whipped the cross in
-  const farPost = byNum(1, 9);    // Kato, attacking the far post
-  const nearPost = byNum(1, 11);  // Sorin, near-post run
-  const edge = byNum(1, 6);       // Varga, lurking at the edge of the box
-  const offender = byNum(0, 4);   // Kade, just shown the yellow card
-  const wall1 = byNum(0, 2);      // Ito, jumping in the wall
-  const wall2 = byNum(0, 8);      // L. Brandt, jumping in the wall
-  const marker = byNum(0, 10);    // Osei, tracking Kato at the far post
-  const keeper = byNum(0, 1);     // Voss, coming to claim the cross
-  // settle run phases with a few live ticks, then hard-stage every position
+  const passer = byNum(0, 8);     // L. Brandt, follow-through of the diagonal
+  const winger = byNum(0, 7);     // S. Park, sprinting onto it, cutback played
+  const striker = byNum(0, 9);    // J. Marlowe, shot just struck
+  const farPost = byNum(0, 10);   // D. Osei, arriving at the far post
+  const support = byNum(0, 2);    // R. Ito, advancing in support
+  const holder = byNum(0, 4);     // M. Kade, holding the centre
+  const keeper = byNum(1, 1);     // E. Brandt, diving for the top corner
+  const chaser = byNum(1, 3);     // H. Lind, chasing Park
+  const beaten = byNum(1, 5);     // O. Adeyemi, beaten by the cutback
+  const lastDitch = byNum(1, 6);  // C. Varga, last-ditch at the near post
+  const tracker = byNum(1, 8);    // P. Novak, tracking back
+  const recoverer = byNum(1, 11); // I. Sorin, recovering on the far side
+  const outlet = byNum(1, 9);     // B. Kato, jogging back into shape
   m.phase = 'play';
-  for (let i = 0; i < 6; i++) m.step({ mx: -1, my: 0.3, sprint: true });
+  for (let i = 0; i < 6; i++) m.step({ mx: 1, my: -0.2, sprint: true });
   const face = (p, tx, ty) => { p.facing = Math.atan2(ty - p.y, tx - p.x); };
-  // the cross is already in flight: taker in follow-through, wall in the air,
-  // keeper diving out to meet it, runners converging on both posts
-  taker.x = 31.6; taker.y = 55.2; taker.speedNow = 3.4; taker.runPhase = 0.9;
-  face(taker, 5.8, 26);
-  farPost.x = 5.8; farPost.y = 26; farPost.speedNow = 3.0; farPost.runPhase = 1.2;
-  face(farPost, 13.5, 38.5);
-  nearPost.x = 11; nearPost.y = 45; nearPost.speedNow = 3.2; nearPost.runPhase = 2.1;
-  face(nearPost, 13.5, 38.5);
-  edge.x = 25; edge.y = 33; edge.speedNow = 2.2; edge.runPhase = 0.5;
-  face(edge, 13.5, 38.5);
-  wall1.x = 21.0; wall1.y = 51; wall1.speedNow = 0; wall1.runPhase = 0; wall1.jumpT = 0.5;
-  face(wall1, 13.5, 38.5);
-  wall2.x = 23.2; wall2.y = 44.8; wall2.speedNow = 0; wall2.runPhase = 0; wall2.jumpT = 0.46;
-  face(wall2, 13.5, 38.5);
-  marker.x = 9.5; marker.y = 31.5; marker.speedNow = 2.4; marker.runPhase = 0.7;
-  face(marker, 13.5, 38.5);
-  // keeper up early to claim it: arms high, off the ground, under the ball
-  keeper.x = 5.5; keeper.y = 34; keeper.diveT = 0; keeper.celebrateT = 1.5; keeper.jumpT = 0.6;
-  face(keeper, 13.5, 38.5);
-  offender.x = 26.5; offender.y = 39.5; offender.speedNow = 0;
-  face(offender, 33.5, 42.5);
-  const cover = byNum(0, 7);      // Park, covering the edge of the box
-  cover.x = 17; cover.y = 22; cover.speedNow = 1.8; cover.runPhase = 1.9;
-  face(cover, 13.5, 38.5);
-  const anchor = byNum(0, 9);     // Marlowe, holding the centre
-  anchor.x = 47; anchor.y = 37; anchor.speedNow = 1.2; anchor.runPhase = 0.3;
-  face(anchor, 13.5, 38.5);
-  const holder = byNum(1, 5);     // Adeyemi, holding midfield
-  holder.x = 54; holder.y = 28; holder.speedNow = 1.0; holder.runPhase = 1.6;
-  face(holder, 13.5, 38.5);
-  const wide = byNum(1, 3);       // Lind, wide on the far side
-  wide.x = 60; wide.y = 15; wide.speedNow = 1.4; wide.runPhase = 0.8;
-  face(wide, 13.5, 38.5);
-  byNum(1, 1).x = 101.5; byNum(1, 1).y = 34; byNum(1, 1).facing = Math.PI;
-  taker.stamina = 71; farPost.stamina = 74; wall1.stamina = 52; wall2.stamina = 47;
-  offender.stamina = 58; marker.stamina = 66; cover.stamina = 78; anchor.stamina = 69;
-  // ball mid-flight, curling over the wall toward the far post; the trail
-  // traces the bezier it has flown from the taker's boot
+  const place = (p, x, y, speed, phase) => { p.x = x; p.y = y; p.speedNow = speed; p.runPhase = phase; };
+  place(passer, 30, 50, 2.6, 0.9); passer.kickT = 0.3; face(passer, 63, 14);
+  place(winger, 63, 14, 6.6, 2.2); winger.kickT = 0.35; face(winger, 86.5, 37.5);
+  place(striker, 86.5, 37.5, 3.1, 1.1); striker.kickT = 0.45; face(striker, 104.5, 31);
+  place(farPost, 93, 45, 5.2, 1.7); face(farPost, 104.5, 31);
+  place(support, 54, 26, 4.4, 0.4); face(support, 86.5, 37.5);
+  place(holder, 38, 38, 1.6, 0.2); face(holder, 63, 14);
+  place(keeper, 103.4, 31.6, 0, 0); keeper.diveT = 0.5; keeper.diveDir = -1; face(keeper, 86.5, 37.5);
+  place(chaser, 76, 20, 6.2, 2.6); face(chaser, 86.5, 37.5);
+  place(beaten, 90, 42.5, 3.4, 1.3); face(beaten, 104.5, 31);
+  place(lastDitch, 97, 38.5, 4.8, 0.8); face(lastDitch, 100.8, 32.2);
+  place(tracker, 58, 44, 4.6, 1.9); face(tracker, 86.5, 37.5);
+  place(recoverer, 44, 58, 3.8, 0.6); face(recoverer, 63, 14);
+  place(outlet, 70, 52, 2.4, 1.5); face(outlet, 86.5, 37.5);
+  byNum(0, 1).x = 4.5; byNum(0, 1).y = 34; byNum(0, 1).facing = 0;
+  passer.stamina = 68; winger.stamina = 74; striker.stamina = 71;
+  chaser.stamina = 63; beaten.stamina = 58; lastDitch.stamina = 66;
   m.ball.owner = null;
-  m.ball.shotBy = taker;
-  m.ball.x = 13.5; m.ball.y = 38.5; m.ball.z = 1.66; m.ball.spin = 0.7;
-  m.ball.lastTouch = 1;
+  m.ball.shotBy = winger;
+  m.ball.x = 100.8; m.ball.y = 32.2; m.ball.z = 2.0; m.ball.spin = 0.7;
+  m.ball.lastTouch = 0;
   m.ball.trail = [];
-  for (let i = 0; i <= 26; i++) {
-    const t = i / 26;
-    const bx = (1 - t) * (1 - t) * 30.2 + 2 * (1 - t) * t * 20 + t * t * 13.5;
-    const by = (1 - t) * (1 - t) * 53.4 + 2 * (1 - t) * t * 41 + t * t * 38.5;
-    m.ball.trail.push({ x: bx, y: by, z: Math.sin(t * Math.PI * 0.7) * 2.05 });
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    const bx = (1 - t) * (1 - t) * 87.8 + 2 * (1 - t) * t * 96 + t * t * 100.8;
+    const by = (1 - t) * (1 - t) * 37.2 + 2 * (1 - t) * t * 34.5 + t * t * 32.2;
+    m.ball.trail.push({ x: bx, y: by, z: Math.sin(t * Math.PI * 0.62) * 2.3 });
   }
-  m.controlled = taker;
-  m.passAim = { x: farPost.x, y: farPost.y, player: farPost };
-  // the card is still in the air as the cross comes in: referee facing the
-  // offender with the yellow held high, near assistant flagging the foul,
-  // far assistant sprinting the offside line on the far touchline
+  m.passTrailPts = [];
+  for (let i = 0; i <= 22; i++) {
+    const t = i / 22;
+    const bx = (1 - t) * (1 - t) * 31.2 + 2 * (1 - t) * t * 52 + t * t * 61.8;
+    const by = (1 - t) * (1 - t) * 49.4 + 2 * (1 - t) * t * 26 + t * t * 15.2;
+    m.passTrailPts.push({ x: bx, y: by, z: Math.sin(t * Math.PI) * 0.5 });
+  }
+  m.controlled = winger;
+  m.passAim = { x: striker.x, y: striker.y, player: striker };
   const ref = m.referee;
-  ref.x = 33.5; ref.y = 42.5; ref.vx = 0; ref.vy = 0; ref.speedNow = 0.5; ref.runPhase = 0.4;
-  ref.mode = 'card'; ref.card = 'yellow'; ref.cardT = 0.9; ref.cardRaise = 1;
-  ref.offender = offender; ref.whistleT = 0;
-  face(ref, offender.x, offender.y);
+  ref.x = 56; ref.y = 47; ref.vx = 0; ref.vy = 0; ref.speedNow = 5.4; ref.runPhase = 1.8;
+  ref.mode = 'follow'; ref.card = null; ref.offender = null; ref.cardRaise = 0; ref.whistleT = 0;
+  face(ref, 100.8, 32.2);
   const nearAR = m.assistants[1];
-  nearAR.x = 30; nearAR.y = 66.0; nearAR.speedNow = 0; nearAR.runPhase = 0.2;
-  nearAR.flagT = 1.7; nearAR.flagKind = 'foul'; nearAR.facing = Math.PI;
+  nearAR.x = 86; nearAR.y = 66.0; nearAR.speedNow = 5.8; nearAR.runPhase = 2.4;
+  nearAR.flagT = 0; nearAR.flagKind = null; nearAR.facing = 0;
   const farAR = m.assistants[0];
-  farAR.x = 13; farAR.y = 2.0; farAR.speedNow = 3.4; farAR.runPhase = 1.4;
+  farAR.x = 40; farAR.y = 2.0; farAR.speedNow = 3.2; farAR.runPhase = 0.9;
   farAR.flagT = 0; farAR.flagKind = null; farAR.facing = 0;
   m.fourth.subT = 0;
-  m.phase = 'restart';
-  m.restartKind = 'freekick';
-  m.restartTeam = 1;
-  m.restartX = 30; m.restartY = 54;
-  m.restartHold = 2.7;
-  m.phaseT = 0.9;
   m.scorers = [
     { name: 'S. Park', teamIndex: 0, minute: 23 },
     { name: 'B. Kato', teamIndex: 1, minute: 41 },
     { name: 'J. Marlowe', teamIndex: 0, minute: 68 },
   ];
   m.events = [
-    { minute: "74'", text: 'Yellow card for M. Kade after that late challenge.' },
-    { minute: "71'", text: 'Save by E. Brandt! Strong wrists at the near post.' },
-    { minute: "68'", text: 'GOAL! J. Marlowe buries it for NEON!' },
+    { minute: "74'", text: 'Counter! Park breaks, Marlowe shoots!' },
+    { minute: "71'", text: 'Save! Brandt denies Kato.' },
+    { minute: "68'", text: 'GOAL! Marlowe buries it!' },
   ];
-  m.stats[0].yellows = 1;
   m.stats[0].fouls = 9; m.stats[1].fouls = 7;
-  // depth proof for the broadcast bug's stats strip: a real second-half ledger
+  m.stats[0].yellows = 1;
   m.stats[0].possessionTicks = 5200; m.stats[1].possessionTicks = 4800;
   m.stats[0].passes = 231; m.stats[0].passesCompleted = 198;
   m.stats[1].passes = 205; m.stats[1].passesCompleted = 169;
   m.stats[0].shots = 10; m.stats[0].shotsOnTarget = 5;
   m.stats[1].shots = 8; m.stats[1].shotsOnTarget = 3;
-  m.crowdMood = 'tense';
-  m.crowdT = 2.3;
+  m.crowdMood = 'celebrate';
+  m.crowdT = 0.4;
 }
 
 function stageDifficulty() {
   state.screen = 'difficulty';
   state.selectedDifficulty = 1;
+  selectTeam(0);
   state.menuT = 2.0;
-  state.crowd = buildCrowd(makeRng(seed ^ 0x51ab), [specsById.NEON, specsById.FLOD]);
 }
 
 function stageGoal() {
   startMatch('NEON', 'FLOD', seed);
   const m = state.match;
   m.half = 2;
-  m.clockSec = 66.4;              // shows 78:12
+  m.clockSec = 68.4;              // shows 79:12
   m.score = [3, 1];
+  m.momentum = 0.62;
+  m.lastGoalTeam = 0;
   const byNum = (team, n) => m.players.find((p) => p.teamIndex === team && p.number === n);
   const scorer = byNum(0, 9);
   const keeper = byNum(1, 1);
-  scorer.x = 90; scorer.y = 37;
+  scorer.x = 89; scorer.y = 39;
+  scorer.kneeSlideT = 1.4;
   scorer.celebrateT = 2.2;
-  scorer.facing = 0;
-  keeper.x = 103.4; keeper.y = 38.5;
-  keeper.diveT = 0.5; keeper.diveDir = 1;
-  byNum(0, 7).x = 84; byNum(0, 7).y = 26;
-  byNum(0, 10).x = 80; byNum(0, 10).y = 44;
-  byNum(1, 5).x = 96; byNum(1, 5).y = 30;
-  byNum(1, 3).x = 94; byNum(1, 3).y = 44;
+  scorer.facing = 0.35;
+  scorer.speedNow = 2.2;
+  keeper.x = 103; keeper.y = 36.5;
+  keeper.diveT = 0.55; keeper.diveDir = 1;
+  keeper.facing = Math.PI;
+  const mate1 = byNum(0, 7);
+  mate1.x = 82; mate1.y = 29; mate1.celebrateT = 2.0; mate1.speedNow = 5.4; mate1.runPhase = 1.6;
+  mate1.facing = Math.atan2(39 - 29, 89 - 82);
+  const mate2 = byNum(0, 10);
+  mate2.x = 80; mate2.y = 47; mate2.celebrateT = 2.0; mate2.speedNow = 5.0; mate2.runPhase = 0.7;
+  mate2.facing = Math.atan2(39 - 47, 89 - 80);
+  const mate3 = byNum(0, 8);
+  mate3.x = 74; mate3.y = 38; mate3.celebrateT = 1.8; mate3.speedNow = 3.4; mate3.runPhase = 2.3;
+  mate3.facing = 0;
+  const protester = byNum(1, 6);
+  protester.x = 84; protester.y = 55; protester.protestT = 0.6; protester.speedNow = 0;
+  protester.facing = Math.atan2(54 - 55, 78 - 84);
+  const beatenDef = byNum(1, 5);
+  beatenDef.x = 96; beatenDef.y = 28; beatenDef.speedNow = 1.2; beatenDef.facing = Math.PI;
+  const chaser = byNum(1, 3);
+  chaser.x = 78; chaser.y = 20; chaser.speedNow = 3.0; chaser.facing = 0;
   m.ball.owner = null;
-  m.ball.x = 106.4; m.ball.y = 37.5; m.ball.z = 0.4;
+  m.ball.shotBy = scorer;
+  m.ball.x = 106.3; m.ball.y = 31.8; m.ball.z = 1.2;
   m.ball.trail = [];
   for (let i = 0; i <= 18; i++) {
     const t = i / 18;
-    m.ball.trail.push({ x: 90.6 + (106.4 - 90.6) * t, y: 37 + (37.5 - 37) * t, z: Math.sin(t * Math.PI) * 0.8 });
+    m.ball.trail.push({ x: 90.6 + (106.3 - 90.6) * t, y: 38.4 + (31.8 - 38.4) * t, z: Math.sin(t * Math.PI) * 1.1 });
   }
   m.scorers = [
     { name: 'S. Park', teamIndex: 0, minute: 61 },
@@ -307,9 +322,9 @@ function stageGoal() {
     { name: 'J. Marlowe', teamIndex: 0, minute: 79 },
   ];
   m.events = [
-    { minute: "79'", text: 'GOAL! J. Marlowe buries it for NEON!' },
-    { minute: "70'", text: 'GOAL! B. Kato finds the corner — the rooftop erupts!' },
-    { minute: "67'", text: 'Save by E. Brandt! Strong wrists at the near post.' },
+    { minute: "79'", text: 'GOAL! Marlowe slides it home!' },
+    { minute: "70'", text: 'GOAL! Kato finds the corner!' },
+    { minute: "67'", text: 'Save! Brandt at the near post.' },
   ];
   m.stats[0].possessionTicks = 5600; m.stats[1].possessionTicks = 4400;
   m.stats[0].passes = 246; m.stats[0].passesCompleted = 212;
@@ -318,10 +333,8 @@ function stageGoal() {
   m.stats[1].shots = 8; m.stats[1].shotsOnTarget = 4;
   m.phase = 'goal';
   m.phaseT = 0.5;
-  // goal confirmed: referee points back to the centre circle, whistle still
-  // at his lips; the near assistant sprints toward halfway in confirmation
   const ref = m.referee;
-  ref.x = 86; ref.y = 46.5; ref.vx = 0; ref.vy = 0; ref.speedNow = 0.6; ref.runPhase = 0.8;
+  ref.x = 78; ref.y = 54; ref.vx = 0; ref.vy = 0; ref.speedNow = 0.6; ref.runPhase = 0.8;
   ref.mode = 'point'; ref.pointT = 1.3; ref.pointDir = -1; ref.whistleT = 0.32;
   ref.card = null; ref.offender = null; ref.cardRaise = 0; ref.facing = Math.PI;
   const nearAR = m.assistants[1];
@@ -333,14 +346,13 @@ function stageGoal() {
   m.fourth.subT = 0;
   m.crowdMood = 'celebrate';
   m.crowdT = 0.9;
-  m.spawnConfetti(96, 34);
+  m.spawnConfetti(94, 35);
   for (let i = 0; i < 8; i++) m.stepParticles();
 }
 
 function stageChampions() {
   startMatch('NEON', 'FLOD', seed);
   const m = state.match;
-  // Bracket complete: the final finished 2–2 and NEON took the shootout 4–3.
   state.bracket = makeBracket(['NEON', 'VIO', 'SKY', 'MNT', 'FLOD', 'CRM', 'GLD', 'WHT']);
   const tie = (a, b, scoreA, scoreB, winner, pensA = null, pensB = null) => ({ a, b, scoreA, scoreB, pensA, pensB, winner });
   state.bracket.rounds[0].ties = [
@@ -380,35 +392,54 @@ function stageChampions() {
   s.phase = 'done';
   m.phase = 'fulltime';
   m.phaseT = 1.6;
-  // winners celebrate around the centre spot; crowd in full voice
   const byNum = (team, n) => m.players.find((p) => p.teamIndex === team && p.number === n);
-  const spots = [[9, 56, 30], [7, 50, 38], [10, 60, 40], [8, 52, 26], [2, 62, 32], [4, 48, 33]];
-  for (const [n, x, y] of spots) {
-    const p = byNum(0, n);
-    p.x = x; p.y = y; p.celebrateT = 2.4; p.facing = 0;
-  }
+  const taker = byNum(0, 9);
+  taker.x = 97.5; taker.y = 34; taker.kickT = 0.45; taker.celebrateT = 2.2;
+  taker.facing = 0; taker.speedNow = 1.8; taker.runPhase = 1.2;
+  const keeper = byNum(1, 1);
+  keeper.x = 103.2; keeper.y = 37.6; keeper.diveT = 0.5; keeper.diveDir = 1;
+  keeper.facing = Math.PI;
+  const mate1 = byNum(0, 7);
+  mate1.x = 97; mate1.y = 21; mate1.celebrateT = 2.4; mate1.speedNow = 5.0; mate1.facing = 0;
+  const mate2 = byNum(0, 10);
+  mate2.x = 95; mate2.y = 48; mate2.celebrateT = 2.4; mate2.speedNow = 4.6; mate2.facing = 0;
+  const mate3 = byNum(0, 8);
+  mate3.x = 97; mate3.y = 50; mate3.celebrateT = 2.2; mate3.speedNow = 3.8; mate3.facing = 0;
+  const beatenDef = byNum(1, 5);
+  beatenDef.x = 99; beatenDef.y = 52; beatenDef.speedNow = 0; beatenDef.facing = Math.PI;
   m.ball.owner = null;
-  m.ball.x = PITCH.length / 2; m.ball.y = PITCH.width / 2; m.ball.z = 0;
+  m.ball.shotBy = taker;
+  m.ball.x = 104.6; m.ball.y = 31.6; m.ball.z = 1.4;
+  m.ball.trail = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    m.ball.trail.push({ x: 97.6 + (104.6 - 97.6) * t, y: 34 + (31.6 - 34) * t, z: Math.sin(t * Math.PI) * 1.0 });
+  }
+  state.cameraOverride = { mode: 'penalty', x: 88, y: 34, zoom: 2.0 };
+  m.momentumHistory = [
+    { minute: 0, value: 0.05 }, { minute: 10, value: 0.22 }, { minute: 20, value: 0.34 },
+    { minute: 30, value: 0.12 }, { minute: 40, value: -0.28 }, { minute: 45, value: -0.18 },
+    { minute: 55, value: 0.08 }, { minute: 65, value: 0.3 }, { minute: 75, value: 0.44 },
+    { minute: 84, value: -0.32 }, { minute: 90, value: 0.5 },
+  ];
   m.crowdMood = 'celebrate';
   m.crowdT = 1.1;
-  m.spawnConfetti(54, 32);
-  m.spawnConfetti(46, 36);
+  m.spawnConfetti(98, 32);
+  m.spawnConfetti(88, 38);
   for (let i = 0; i < 10; i++) m.stepParticles();
   m.events = [
-    { minute: "90'", text: 'NEON win the shootout 4–3 — champions!' },
-    { minute: "90'", text: 'Full-time: 2–2. We go to penalties!' },
+    { minute: "90'", text: 'NEON win the shootout 4–3!' },
+    { minute: "90'", text: 'Full-time: 2–2. Penalties!' },
   ];
-  // officials in the pitch margins the champions panel leaves visible:
-  // referee by the right goal after the final whistle, assistants on their lines
   const ref = m.referee;
-  ref.x = 102.5; ref.y = 52; ref.vx = 0; ref.vy = 0; ref.speedNow = 0; ref.runPhase = 0.3;
-  ref.mode = 'follow'; ref.card = null; ref.offender = null; ref.cardRaise = 0;
-  ref.whistleT = 0.85; ref.facing = Math.PI;
+  ref.x = 95; ref.y = 28; ref.vx = 0; ref.vy = 0; ref.speedNow = 0.4; ref.runPhase = 0.3;
+  ref.mode = 'shootout'; ref.card = null; ref.offender = null; ref.cardRaise = 0;
+  ref.whistleT = 0.85; ref.facing = 0;
   const nearAR = m.assistants[1];
   nearAR.x = 101.5; nearAR.y = 66.0; nearAR.speedNow = 0; nearAR.runPhase = 0.1;
   nearAR.flagT = 0; nearAR.flagKind = null; nearAR.facing = Math.PI;
   const farAR = m.assistants[0];
-  farAR.x = 4.5; farAR.y = 8; farAR.speedNow = 0; farAR.runPhase = 0.2;
+  farAR.x = 96; farAR.y = 2.0; farAR.speedNow = 0; farAR.runPhase = 0.2;
   farAR.flagT = 0; farAR.flagKind = null; farAR.facing = 0;
   m.fourth.subT = 0;
 }
@@ -417,7 +448,10 @@ function renderShot() {
   if (shot === 'difficulty') {
     drawRooftop(ctx, state.menuT);
     drawDifficultySelect(ctx, {
-      teams: [specsById.NEON, specsById.FLOD],
+      teams: [specsById[state.currentTie.a], specsById[state.currentTie.b]],
+      allTeams: TEAMS,
+      teamIndex: state.selectedTeamIndex,
+      formationName: specsById[state.currentTie.a].formation,
       selected: state.selectedDifficulty,
       crowd: state.crowd,
       t: state.menuT,
@@ -432,7 +466,6 @@ function renderShot() {
   syncDomHud();
 }
 
-// ---- headless autotest --------------------------------------------------------
 function runAutoplay(matchSeed, difficulty, maxTicks = 60 * 60 * 8) {
   const m = new Match({
     rng: makeRng(matchSeed),
@@ -493,7 +526,6 @@ function runAutotest() {
   add('difficulty changes keeper: Legend keeper save rate higher', legRate > begRate,
     `legend save rate=${legRate.toFixed(2)} (${legSaves}/${legFaced}) beginner=${begRate.toFixed(2)} (${begSaves}/${begFaced})`);
 
-  // Red card path: repeated fouls must eventually send a player off.
   let redSeen = false;
   for (let s = 1; s <= 40 && !redSeen; s++) {
     const m = new Match({ rng: makeRng(s * 131), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
@@ -504,8 +536,6 @@ function runAutotest() {
   }
   add('red card reduces a team to six', redSeen, '');
 
-  // Referee card scene: a carded foul must put the referee in front of the
-  // offender with the card held high, and an assistant flags the foul.
   let cardSceneOk = false, cardDetail = 'no card drawn';
   for (let s = 1; s <= 60 && !cardSceneOk; s++) {
     const m = new Match({ rng: makeRng(s * 97), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
@@ -528,8 +558,6 @@ function runAutotest() {
   }
   add('referee shows the card to the offender', cardSceneOk, cardDetail);
 
-  // Referee tracks play on the diagonal and points to the centre after a goal;
-  // assistants stay in their halves and cover ground.
   {
     const m = new Match({ rng: makeRng(42), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
     m.autoplay = true;
@@ -562,8 +590,6 @@ function runAutotest() {
       `mode=${m.referee.mode} whistle=${m.referee.whistleT.toFixed(2)}`);
   }
 
-  // Offside: a forward pass to a man beyond the second-last defender is
-  // flagged by the near assistant and restarted as a free kick.
   {
     const m = new Match({ rng: makeRng(7), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
     m.autoplay = true;
@@ -591,7 +617,6 @@ function runAutotest() {
       `offsides=${m.stats[0].offsides} flag=${m.assistants[1].flagKind} restartTeam=${m.restartTeam}`);
   }
 
-  // Fourth official: a substitution raises the board with both numbers.
   {
     const m = new Match({ rng: makeRng(11), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
     const tired = m.players.find((p) => p.teamIndex === 0 && p.number === 8);
@@ -600,6 +625,71 @@ function runAutotest() {
     add('fourth official raises the substitution board',
       made && m.fourth.subT > 0 && m.fourth.boardOn > 0 && m.fourth.boardOff === 8,
       `board=${m.fourth.boardOn} on, ${m.fourth.boardOff} off`);
+  }
+
+  {
+    const m = new Match({ rng: makeRng(21), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
+    const before = m.players.filter((p) => p.teamIndex === 0).map((p) => `${p.homeX.toFixed(1)},${p.homeY.toFixed(1)}`).join('|');
+    m.setFormation(0, '2-2-2');
+    const after = m.players.filter((p) => p.teamIndex === 0).map((p) => `${p.homeX.toFixed(1)},${p.homeY.toFixed(1)}`).join('|');
+    m.score = [0, 1]; m.half = 2; m.clockSec = 70;
+    m.formationCheckT = 0;
+    m.adaptAiFormations();
+    add('formation switch reshapes the team; AI protects a late lead',
+      before !== after && m.formations[0] === '2-2-2' && m.formations[1] === '3-2-1',
+      `human=${m.formations[0]} ai=${m.formations[1]}`);
+  }
+
+  {
+    const m = new Match({ rng: makeRng(31), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('legend'), humanTeam: 0, tournament: {} });
+    const carrier = m.players.find((p) => p.teamIndex === 0 && p.number === 9);
+    const defender = m.players.find((p) => p.teamIndex === 1 && p.number === 5);
+    carrier.x = 60; carrier.y = 34;
+    defender.x = 62; defender.y = 35;
+    m.ball.owner = carrier;
+    m.phase = 'play';
+    m.applyHumanInput({ skillPressed: true });
+    add('stepover beats the defender, who stumbles',
+      carrier.skillT > 0 && defender.beatenT > 0,
+      `skillT=${carrier.skillT.toFixed(2)} beatenT=${defender.beatenT.toFixed(2)}`);
+  }
+
+  {
+    const m = new Match({ rng: makeRng(41), teams: [specsById.NEON, specsById.FLOD], difficulty: difficultyById('pro'), humanTeam: 0, tournament: {} });
+    const tired = m.players.find((p) => p.teamIndex === 0 && p.number === 8);
+    tired.stamina = 30;
+    const made = m.substitutePlayer(0, true);
+    const fresh = m.players.find((p) => p.teamIndex === 0 && p.slot === tired.slot);
+    add('substitute enters with fresh legs (full stamina + pace surge)',
+      made && fresh !== tired && fresh.stamina === 100 && fresh.impactT > 0,
+      `on=${fresh.name} stamina=${fresh.stamina} impactT=${fresh.impactT.toFixed(0)}`);
+  }
+
+  {
+    const { m } = runAutoplay(42, difficultyById('pro'));
+    const scorer = m.players.find((p) => p.teamIndex === 0 && p.role === 'FW');
+    m.ball.shotBy = scorer;
+    m.awardGoal(0);
+    const goalCam = cameraForMatch(m);
+    m.startShootout();
+    const penCam = cameraForMatch(m);
+    add('momentum history sampled; goal and penalty cameras cut in',
+      m.momentumHistory.length >= 5 && goalCam?.mode === 'goal' && penCam?.mode === 'penalty',
+      `samples=${m.momentumHistory.length} goalCam=${goalCam?.mode} penCam=${penCam?.mode}`);
+  }
+
+  {
+    const feedTexts = [
+      'Counter! Park breaks, Marlowe shoots!',
+      'Save! Brandt denies Kato.',
+      'GOAL! Marlowe buries it!',
+      'GOAL! Marlowe slides it home!',
+      'NEON win the shootout 4–3!',
+    ];
+    ctx.font = '600 13px "Segoe UI", Arial, sans-serif';
+    const fits = feedTexts.every((text) => ctx.measureText(text).width <= 320 - 58);
+    add('event feed lines fit whole (no mid-sentence truncation)', fits,
+      `widest=${Math.max(...feedTexts.map((text) => Math.round(ctx.measureText(text).width)))}px of ${320 - 58}px`);
   }
 
   const pass = checks.every((c) => c.pass);
@@ -619,7 +709,6 @@ function runAutotest() {
   window.__shotReady = true;
 }
 
-// ---- main loop ----------------------------------------------------------------
 const input = makeInput(canvas);
 let lastTime = performance.now();
 let accumulator = 0;
@@ -634,6 +723,8 @@ function frame(now) {
   if (state.screen === 'difficulty') {
     if (intent.leftPressed) state.selectedDifficulty = (state.selectedDifficulty + 2) % 3;
     if (intent.rightPressed) state.selectedDifficulty = (state.selectedDifficulty + 1) % 3;
+    if (intent.upPressed) selectTeam(state.selectedTeamIndex - 1);
+    if (intent.downPressed) selectTeam(state.selectedTeamIndex + 1);
     if (intent.confirmPressed) {
       state.difficulty = DIFFICULTIES[state.selectedDifficulty];
       startMatch(state.currentTie.a, state.currentTie.b, seed);
@@ -642,6 +733,9 @@ function frame(now) {
     drawRooftop(ctx, state.menuT);
     drawDifficultySelect(ctx, {
       teams: [specsById[state.currentTie.a], specsById[state.currentTie.b]],
+      allTeams: TEAMS,
+      teamIndex: state.selectedTeamIndex,
+      formationName: specsById[state.currentTie.a].formation,
       selected: state.selectedDifficulty,
       crowd: state.crowd ?? buildCrowd(makeRng(seed ^ 0x51ab), [specsById.NEON, specsById.FLOD]),
       t: state.menuT,
@@ -655,6 +749,8 @@ function frame(now) {
   else if (intent.pausePressed && state.screen === 'tactics') state.screen = 'match';
 
   if (state.screen === 'match') {
+    if (intent.formationPressed) m.cycleFormation(m.humanTeam);
+    if (intent.subPressed) m.substitutePlayer(m.humanTeam, true);
     accumulator += dt;
     let steps = 0;
     while (accumulator >= TICK && steps < 5) {
@@ -670,6 +766,8 @@ function frame(now) {
       state.screen = 'fulltime';
     }
   } else if (state.screen === 'tactics') {
+    if (intent.formationPressed) m.cycleFormation(m.humanTeam);
+    if (intent.subPressed) m.substitutePlayer(m.humanTeam, true);
     drawMatch();
     drawTacticsBoard(ctx, m);
   } else if (state.screen === 'fulltime') {

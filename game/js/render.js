@@ -25,10 +25,6 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// ---- crowd -------------------------------------------------------------------
-// Spectators are seeded once per match: heads, bodies, team scarves. Their motion
-// is a pure function of match.crowdMood and match.crowdT, so screenshots stage
-// celebration, tension or a Mexican wave deterministically.
 
 export function buildCrowd(rng, teams) {
   const crowd = [];
@@ -73,7 +69,6 @@ function drawSpectator(ctx, s, mood, t) {
   }
   const x = s.x, y = s.y - jump;
   const sc = s.scale;
-  // body
   ctx.fillStyle = s.shirt;
   roundRect(ctx, x - 5 * sc, y + 3 * sc + lean, 10 * sc, 11 * sc, 3 * sc);
   ctx.fill();
@@ -81,7 +76,6 @@ function drawSpectator(ctx, s, mood, t) {
     ctx.fillStyle = s.scarf;
     ctx.fillRect(x - 5 * sc, y + 4 * sc + lean, 10 * sc, 2.4 * sc);
   }
-  // arms
   ctx.strokeStyle = s.skin;
   ctx.lineWidth = 2 * sc;
   ctx.beginPath();
@@ -96,7 +90,6 @@ function drawSpectator(ctx, s, mood, t) {
     ctx.moveTo(x + 4 * sc, y + 5 * sc); ctx.lineTo(x + 6 * sc, y + 11 * sc);
   }
   ctx.stroke();
-  // head
   ctx.fillStyle = s.skin;
   ctx.beginPath();
   ctx.arc(x, y, 4.4 * sc, 0, Math.PI * 2);
@@ -104,7 +97,6 @@ function drawSpectator(ctx, s, mood, t) {
 }
 
 export function drawCrowd(ctx, crowd, mood, t) {
-  // stand terraces (far stand starts below the skyline band so towers show)
   ctx.fillStyle = '#131a38';
   ctx.fillRect(0, 26, VIEW.width, 52);
   ctx.fillRect(0, 528, VIEW.width, 72);
@@ -130,12 +122,7 @@ export function drawCrowdBanner(ctx, text) {
   ctx.fillText(text, VIEW.width / 2, y + 18);
 }
 
-// ---- rooftop backdrop ----------------------------------------------------------
-// Neon skyline over the far stand: towers with lit windows and glowing signs,
-// a moon, floodlight pylons with light cones, and the rooftop parapet the
-// pitch sits on. Drawn first, so stands and pitch layer over it.
 const SKYLINE = [
-  // x, width, height, neon sign colour, sign text
   [8, 52, 58, '#22c1f3', 'SKY'],
   [66, 38, 40, null, null],
   [110, 64, 72, '#ff2e88', 'NEON'],
@@ -160,14 +147,12 @@ const SKYLINE = [
 ];
 
 export function drawRooftop(ctx, t) {
-  // night sky gradient
   const sky = ctx.createLinearGradient(0, 0, 0, 96);
   sky.addColorStop(0, '#05081c');
   sky.addColorStop(0.6, '#0a1132');
   sky.addColorStop(1, '#131c48');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  // moon + halo
   const moon = ctx.createRadialGradient(1218, 18, 2, 1218, 18, 46);
   moon.addColorStop(0, 'rgba(240,246,255,0.5)');
   moon.addColorStop(1, 'rgba(240,246,255,0)');
@@ -177,7 +162,6 @@ export function drawRooftop(ctx, t) {
   ctx.beginPath(); ctx.arc(1218, 18, 10, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#0a1132';
   ctx.beginPath(); ctx.arc(1223, 15, 8.5, 0, Math.PI * 2); ctx.fill();
-  // skyline towers (baseline behind the far stand, tops clear of it)
   const baseY = 84;
   SKYLINE.forEach(([x, w, h, neon, sign], ti) => {
     const top = baseY - h;
@@ -185,7 +169,6 @@ export function drawRooftop(ctx, t) {
     ctx.fillRect(x, top, w, h);
     ctx.fillStyle = '#16215c';
     ctx.fillRect(x, top, w, 3);
-    // lit windows: deterministic pattern per tower
     for (let wy = top + 7; wy < baseY - 4; wy += 7) {
       for (let wx = x + 4; wx < x + w - 4; wx += 7) {
         const lit = ((wx * 31 + wy * 17 + ti * 13) % 10) < 5;
@@ -211,12 +194,10 @@ export function drawRooftop(ctx, t) {
       ctx.fillRect(x + 3, top + 15, w - 6, 1.6);
     }
   });
-  // rooftop parapet + edge lights under the far stand
   ctx.fillStyle = '#1a2450';
   ctx.fillRect(0, 78, VIEW.width, 6);
   ctx.fillStyle = '#ff2e88';
   for (let x = 16; x < VIEW.width; x += 64) ctx.fillRect(x, 80.5, 22, 2);
-  // floodlight pylons with light cones washing the pitch corners
   for (const fx of [VIEW.pitchX - 30, VIEW.pitchX + VIEW.pitchW + 30]) {
     ctx.strokeStyle = '#3a4670';
     ctx.lineWidth = 4;
@@ -247,21 +228,19 @@ export function drawRooftop(ctx, t) {
 
 export function drawPitch(ctx, t = 0) {
   const { pitchX: px, pitchY: py, pitchW: pw, pitchH: ph } = VIEW;
-  // rooftop deck the pitch sits on
   ctx.fillStyle = '#0b1130';
   ctx.fillRect(px - 14, py - 16, pw + 28, ph + 32);
   ctx.strokeStyle = '#26336e';
   ctx.lineWidth = 2;
   ctx.strokeRect(px - 14, py - 16, pw + 28, ph + 32);
-  // mowing stripes with a floodlight sheen across the middle
   for (let i = 0; i < 12; i++) {
-    ctx.fillStyle = i % 2 ? '#13855f' : '#0f7552';
+    ctx.fillStyle = i % 2 ? '#17a06c' : '#0c6b47';
     ctx.fillRect(px + (pw / 12) * i, py, pw / 12 + 1, ph);
   }
   const sheen = ctx.createRadialGradient(px + pw / 2, py + ph / 2, 60, px + pw / 2, py + ph / 2, pw * 0.62);
-  sheen.addColorStop(0, 'rgba(255,255,230,0.13)');
-  sheen.addColorStop(0.55, 'rgba(255,255,230,0.04)');
-  sheen.addColorStop(1, 'rgba(0,0,10,0.16)');
+  sheen.addColorStop(0, 'rgba(255,255,230,0.16)');
+  sheen.addColorStop(0.55, 'rgba(255,255,230,0.05)');
+  sheen.addColorStop(1, 'rgba(0,0,10,0.22)');
   ctx.fillStyle = sheen;
   ctx.fillRect(px, py, pw, ph);
   ctx.strokeStyle = 'rgba(255,255,255,0.92)';
@@ -286,7 +265,6 @@ export function drawPitch(ctx, t = 0) {
     ctx.ellipse(gx + dir * PITCH.penaltySpot * SX, midY, PITCH.centreRadius * SX * 0.55, PITCH.centreRadius * SY * 0.55, 0, side === 0 ? -0.9 : Math.PI - 0.9, side === 0 ? 0.9 : Math.PI + 0.9);
     ctx.stroke();
   }
-  // corner arcs
   for (const [cx, cy, a0] of [[px, py, 0], [px + pw, py, Math.PI / 2], [px + pw, py + ph, Math.PI], [px, py + ph, Math.PI * 1.5]]) {
     ctx.beginPath();
     ctx.ellipse(cx, cy, PITCH.cornerArc * SX * 1.6, PITCH.cornerArc * SY * 1.6, 0, a0, a0 + Math.PI / 2);
@@ -298,8 +276,6 @@ export function drawPitch(ctx, t = 0) {
   drawCornerFlags(ctx, t);
 }
 
-// Corner flags: white pole + bright triangular pennant at every corner,
-// fluttering gently with match time so staged shots stay deterministic.
 function drawCornerFlags(ctx, t) {
   const { pitchX: px, pitchY: py, pitchW: pw, pitchH: ph } = VIEW;
   const corners = [
@@ -378,14 +354,18 @@ function drawBoards(ctx) {
   }
 }
 
-// ---- players -----------------------------------------------------------------
 export function drawPlayerFigure(ctx, p, team, opts = {}) {
   const sx = toScreenX(p.x), sy = toScreenY(p.y);
+  const S = opts.scale ?? 1;
   const diving = p.role === 'GK' && p.diveT > 0;
   const celebrating = p.celebrateT > 0;
+  const sliding = p.kneeSlideT > 0;
+  const protesting = p.protestT > 0;
+  const kicking = p.kickT > 0;
+  const steppingOver = p.skillT > 0;
   ctx.save();
   ctx.translate(sx, sy);
-  // shadow
+  ctx.scale(S, S);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
   ctx.ellipse(0, 2, diving ? 20 : 12, 4.5, 0, 0, Math.PI * 2);
@@ -405,30 +385,33 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
     ctx.stroke();
   }
   if (diving) ctx.rotate(p.diveDir * 1.15);
-  const lean = Math.cos(p.facing) * 2.6;
+  if (sliding) { ctx.rotate(-0.5); ctx.translate(3, 5); }   // knee-slide: body thrown back, knees down
+  const lean = Math.cos(p.facing) * 2.6 + (steppingOver ? Math.sin(p.facing) * -3.2 : 0);
   const runSwing = Math.sin(p.runPhase * 3.2) * clamp(p.speedNow / 6, 0, 1) * 5;
   const bob = Math.abs(Math.sin(p.runPhase * 3.2)) * clamp(p.speedNow / 6, 0, 1) * 1.6;
-  // a wall jumping to block a free kick: the figure lifts off its shadow
   const jump = p.jumpT > 0 ? Math.sin(clamp(p.jumpT, 0, 1) * Math.PI) * 14 : 0;
   ctx.translate(lean, -bob - jump);
-  // legs: skin, then kit-trim socks over the lower leg, then boots
+  const kickSwing = kicking ? Math.sin(clamp(p.kickT / 0.45, 0, 1) * Math.PI) : 0;
+  const legAx = sliding ? 13 : -3.5 + runSwing + (steppingOver ? 7 : 0);
+  const legAy = sliding ? -2.5 : -1 - kickSwing * 5;
+  const legBx = sliding ? 16 : 3.5 - runSwing + kickSwing * Math.cos(p.facing) * 9;
+  const legBy = sliding ? -0.5 : -1 - kickSwing * 3;
   ctx.strokeStyle = p.spec.skin;
   ctx.lineWidth = 3.4;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(-3.5, -13); ctx.lineTo(-3.5 + runSwing, -1);
-  ctx.moveTo(3.5, -13); ctx.lineTo(3.5 - runSwing, -1);
+  ctx.moveTo(-3.5, -13); ctx.lineTo(legAx, legAy);
+  ctx.moveTo(3.5, -13); ctx.lineTo(legBx, legBy);
   ctx.stroke();
   ctx.strokeStyle = team.kitTrim;
   ctx.lineWidth = 3.8;
   ctx.beginPath();
-  ctx.moveTo(-3.5 + runSwing * 0.55, -7); ctx.lineTo(-3.5 + runSwing, -1.5);
-  ctx.moveTo(3.5 - runSwing * 0.55, -7); ctx.lineTo(3.5 - runSwing, -1.5);
+  ctx.moveTo(-3.5 + (legAx + 3.5) * 0.55, -7); ctx.lineTo(legAx, legAy - 0.5);
+  ctx.moveTo(3.5 + (legBx - 3.5) * 0.55, -7); ctx.lineTo(legBx, legBy - 0.5);
   ctx.stroke();
   ctx.fillStyle = '#14141c';
-  ctx.beginPath(); ctx.arc(-3.5 + runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(3.5 - runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
-  // shorts with a trim side stripe
+  ctx.beginPath(); ctx.arc(legAx, legAy, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(legBx, legBy, 2.2, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = team.shorts;
   roundRect(ctx, -7.5, -21, 15, 9, 2);
   ctx.fill();
@@ -436,13 +419,15 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   ctx.fillRect(-7.5, -13.6, 15, 1.8);
   ctx.fillRect(-7.5, -21, 2, 9);
   ctx.fillRect(5.5, -21, 2, 9);
-  // arms with trim cuffs
   ctx.strokeStyle = team.kit;
   ctx.lineWidth = 3.6;
   ctx.beginPath();
-  if (celebrating || diving) {
+  if (celebrating || diving || sliding) {
     ctx.moveTo(-7, -30); ctx.lineTo(-12, -40);
     ctx.moveTo(7, -30); ctx.lineTo(12, -40);
+  } else if (protesting) {
+    ctx.moveTo(-7, -30); ctx.lineTo(-14, -27);
+    ctx.moveTo(7, -30); ctx.lineTo(14, -27);
   } else {
     ctx.moveTo(-7, -30); ctx.lineTo(-10, -21 - runSwing * 0.5);
     ctx.moveTo(7, -30); ctx.lineTo(10, -21 + runSwing * 0.5);
@@ -451,15 +436,17 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   ctx.strokeStyle = team.kitTrim;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
-  if (celebrating || diving) {
+  if (celebrating || diving || sliding) {
     ctx.moveTo(-11, -38); ctx.lineTo(-12, -40);
     ctx.moveTo(11, -38); ctx.lineTo(12, -40);
+  } else if (protesting) {
+    ctx.moveTo(-12.5, -27.6); ctx.lineTo(-14, -27);
+    ctx.moveTo(12.5, -27.6); ctx.lineTo(14, -27);
   } else {
     ctx.moveTo(-9.4, -23 - runSwing * 0.5); ctx.lineTo(-10, -21 - runSwing * 0.5);
     ctx.moveTo(9.4, -23 + runSwing * 0.5); ctx.lineTo(10, -21 + runSwing * 0.5);
   }
   ctx.stroke();
-  // torso with kit, chest band + big number
   ctx.fillStyle = team.kit;
   roundRect(ctx, -9, -35, 18, 16, 3.5);
   ctx.fill();
@@ -474,7 +461,6 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   ctx.strokeText(String(p.number), 0, -26.5);
   ctx.fillStyle = team.numberInk;
   ctx.fillText(String(p.number), 0, -26.5);
-  // head + hair
   ctx.fillStyle = p.spec.skin;
   ctx.beginPath();
   ctx.arc(lean * 0.5, -40, 5.6, 0, Math.PI * 2);
@@ -484,37 +470,30 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   ctx.arc(lean * 0.5, -41.5, 5.6, Math.PI * 1.02, Math.PI * 1.98);
   ctx.fill();
   ctx.restore();
-  // stamina bar + name tag (unrotated, above the figure, lifted with a jump)
-  const barW = 22;
+  const barW = 22 * S;
   if (!opts.hideStamina) {
     ctx.fillStyle = 'rgba(5,10,30,0.75)';
-    ctx.fillRect(sx - barW / 2, sy - 52 - jump, barW, 4);
+    ctx.fillRect(sx - barW / 2, sy - (52 + jump) * S, barW, 4 * S);
     ctx.fillStyle = p.stamina > 55 ? '#2ee6a8' : p.stamina > 28 ? '#ffd60a' : '#ff5964';
-    ctx.fillRect(sx - barW / 2 + 0.5, sy - 51.5 - jump, (barW - 1) * (p.stamina / 100), 3);
+    ctx.fillRect(sx - barW / 2 + 0.5 * S, sy - (51.5 + jump) * S, (barW - S) * (p.stamina / 100), 3 * S);
   }
   if (opts.controlled || opts.hasBall) {
     const label = `${p.number} ${p.name.toUpperCase()}`;
-    ctx.font = '800 10px "Segoe UI", Arial, sans-serif';
-    const w = ctx.measureText(label).width + 10;
+    ctx.font = `800 ${Math.round(10 * S)}px "Segoe UI", Arial, sans-serif`;
+    const w = ctx.measureText(label).width + 10 * S;
     ctx.fillStyle = 'rgba(5,10,30,0.85)';
-    roundRect(ctx, sx - w / 2, sy - 66 - jump, w, 13, 4);
+    roundRect(ctx, sx - w / 2, sy - (66 + jump) * S, w, 13 * S, 4 * S);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, sx, sy - 59 - jump);
+    ctx.fillText(label, sx, sy - (59 + jump) * S);
   }
 }
 
-// ---- match officials -----------------------------------------------------------
-// Referee, two assistants and the fourth official: same shaped-figure build as
-// the players but in black with a white chest band, so they read instantly
-// against every league kit. Poses come from sim state (card scene, centre
-// point, whistle, flag signals, substitution board) — all deterministic.
 const OFFICIAL = { shirt: '#14141f', trim: '#ffffff', shorts: '#14141f', ink: '#14141f' };
-// Officials draw a touch larger than the players so the REF/AR chest labels,
-// the raised card and the flag cloth stay readable at contact-sheet width.
-const OFFICIAL_SCALE = 1.24;
+let OFFICIAL_SCALE = 1.24;
+export function setOfficialScale(scale) { OFFICIAL_SCALE = scale; }
 
 function drawOfficialBase(ctx, o, label, arms) {
   const sx = toScreenX(o.x), sy = toScreenY(o.y);
@@ -530,7 +509,6 @@ function drawOfficialBase(ctx, o, label, arms) {
   ctx.ellipse(0, 2, 12, 4.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.translate(lean, -bob);
-  // legs: skin, black socks with a white band, boots
   ctx.strokeStyle = o.spec.skin;
   ctx.lineWidth = 3.4;
   ctx.lineCap = 'round';
@@ -553,15 +531,12 @@ function drawOfficialBase(ctx, o, label, arms) {
   ctx.fillStyle = '#0a0a10';
   ctx.beginPath(); ctx.arc(-3.5 + runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(3.5 - runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
-  // shorts
   ctx.fillStyle = OFFICIAL.shorts;
   roundRect(ctx, -7.5, -21, 15, 9, 2);
   ctx.fill();
   ctx.fillStyle = OFFICIAL.trim;
   ctx.fillRect(-7.5, -13.6, 15, 1.6);
-  // arms (pose drawn by the caller, shoulders at ±7,-30)
   arms(ctx, runSwing, lean);
-  // torso: black shirt, white chest band with the official's label
   ctx.fillStyle = OFFICIAL.shirt;
   roundRect(ctx, -9, -35, 18, 16, 3.5);
   ctx.fill();
@@ -573,7 +548,6 @@ function drawOfficialBase(ctx, o, label, arms) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, 0, -29.7);
-  // head + hair
   ctx.fillStyle = o.spec.skin;
   ctx.beginPath();
   ctx.arc(lean * 0.5, -40, 5.6, 0, Math.PI * 2);
@@ -615,18 +589,15 @@ function armTo(ctx, fromX, fromY, toX, toY) {
 export function drawRefereeFigure(ctx, ref) {
   const raise = ref.cardRaise ?? 0;
   const { sx, sy } = drawOfficialBase(ctx, ref, 'REF', (c, runSwing, lean) => {
-    // left arm: whistle to the lips, otherwise running swing
     if (ref.whistleT > 0) {
       armTo(c, -7, -30, lean * 0.5 - 2.5, -38.5);
     } else {
       armTo(c, -7, -30, -10, -21 - runSwing * 0.5);
     }
-    // right arm: card held high, centre point, or running swing
     if (ref.card && raise > 0) {
       const hx = 10 + (13.5 - 10) * raise;
       const hy = (-21 + runSwing * 0.5) + (-47 - (-21 + runSwing * 0.5)) * raise;
       armTo(c, 7, -30, hx, hy);
-      // card with a soft glow so it reads at contact-sheet size
       const glowA = 0.22 + 0.13 * Math.sin(ref.cardT * 7);
       const glow = c.createRadialGradient(hx + 2, hy - 8, 2, hx + 2, hy - 8, 17);
       glow.addColorStop(0, `rgba(255,230,120,${glowA})`);
@@ -649,7 +620,6 @@ export function drawRefereeFigure(ctx, ref) {
       armTo(c, 7, -30, 10, -21 + runSwing * 0.5);
     }
   });
-  // whistle + sound arcs while the whistle blows
   if (ref.whistleT > 0) {
     const mx = sx + Math.cos(ref.facing) * 1.3, my = sy - 39 * OFFICIAL_SCALE;
     ctx.fillStyle = '#0a0a10';
@@ -668,7 +638,6 @@ export function drawRefereeFigure(ctx, ref) {
 }
 
 function drawFlag(ctx, hx, hy, angle) {
-  // checkered linesman's flag on a short pole, cloth at the pole's end
   const px = hx + Math.cos(angle) * 15, py = hy + Math.sin(angle) * 15;
   ctx.strokeStyle = '#f4f6ff';
   ctx.lineWidth = 2;
@@ -727,7 +696,6 @@ export function drawFourthFigure(ctx, f) {
     if (f.subT > 0) {
       armTo(c, -7, -30, -11, -46);
       armTo(c, 7, -30, 11, -46);
-      // substitution board held high: green number on, red number off
       c.fillStyle = '#0a0f2c';
       roundRect(c, -17, -66, 34, 19, 2.5);
       c.fill();
@@ -759,16 +727,15 @@ export function drawFourthFigure(ctx, f) {
   officialTag(ctx, sx, sy, '4TH', 0);
 }
 
-export function drawBall(ctx, ball) {
-  // radar trail: a tapering cyan-white streak through the recent positions,
-  // brightest at the ball, so shots and driven passes read at a glance
+export function drawBall(ctx, ball, opts = {}) {
+  const S = opts.scale ?? 1;
   const pts = ball.trail;
   if (pts.length > 1) {
     for (let i = 1; i < pts.length; i++) {
       const a = i / pts.length;
       const p0 = pts[i - 1], p1 = pts[i];
-      ctx.strokeStyle = `rgba(140,230,255,${a * 0.8})`;
-      ctx.lineWidth = 1.2 + a * 5.5;
+      ctx.strokeStyle = `rgba(140,230,255,${a * 0.85})`;
+      ctx.lineWidth = (1.2 + a * 6.5) * S;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(toScreenX(p0.x), toScreenY(p0.y) - p0.z * 9);
@@ -778,19 +745,28 @@ export function drawBall(ctx, ball) {
     for (let i = 0; i < pts.length; i++) {
       const tp = pts[i];
       const a = (i + 1) / pts.length;
-      ctx.fillStyle = `rgba(255,255,255,${a * 0.45})`;
+      ctx.fillStyle = `rgba(255,255,255,${a * 0.5})`;
       ctx.beginPath();
-      ctx.arc(toScreenX(tp.x), toScreenY(tp.y) - tp.z * 9, 1.6 + a * 3.4, 0, Math.PI * 2);
+      ctx.arc(toScreenX(tp.x), toScreenY(tp.y) - tp.z * 9, (1.6 + a * 3.8) * S, 0, Math.PI * 2);
       ctx.fill();
     }
   }
   const bx = toScreenX(ball.x), by = toScreenY(ball.y);
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath();
-  ctx.ellipse(bx, by + 3, 7, 3, 0, 0, Math.PI * 2);
+  ctx.ellipse(bx, by + 3, 7 * S, 3 * S, 0, 0, Math.PI * 2);
   ctx.fill();
   const liftPx = ball.z * 11;
-  const r = 7 + ball.z * 1.1;
+  const r = (7 + ball.z * 1.1) * S;
+  if (opts.glow) {
+    const halo = ctx.createRadialGradient(bx, by - liftPx, r * 0.4, bx, by - liftPx, r * 3.4);
+    halo.addColorStop(0, 'rgba(190,240,255,0.55)');
+    halo.addColorStop(1, 'rgba(190,240,255,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(bx, by - liftPx, r * 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(bx, by - liftPx, r, 0, Math.PI * 2);
@@ -807,8 +783,24 @@ export function drawBall(ctx, ball) {
   }
 }
 
-export function drawPassArrow(ctx, from, aim) {
-  const x1 = toScreenX(from.x), y1 = toScreenY(from.y) - 8;
+export function drawPassTrail(ctx, pts) {
+  if (!pts || pts.length < 2) return;
+  ctx.save();
+  ctx.setLineDash([7, 6]);
+  ctx.lineCap = 'round';
+  for (let i = 1; i < pts.length; i++) {
+    const a = i / pts.length;
+    ctx.strokeStyle = `rgba(255,231,76,${0.25 + a * 0.6})`;
+    ctx.lineWidth = 2 + a * 2.4;
+    ctx.beginPath();
+    ctx.moveTo(toScreenX(pts[i - 1].x), toScreenY(pts[i - 1].y) - (pts[i - 1].z ?? 0) * 9);
+    ctx.lineTo(toScreenX(pts[i].x), toScreenY(pts[i].y) - (pts[i].z ?? 0) * 9);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawPassArrow(ctx, from, aim) {  const x1 = toScreenX(from.x), y1 = toScreenY(from.y) - 8;
   const x2 = toScreenX(aim.x), y2 = toScreenY(aim.y) - 8;
   ctx.strokeStyle = 'rgba(255,231,76,0.9)';
   ctx.lineWidth = 4;
@@ -851,149 +843,155 @@ export function drawConfetti(ctx, particles) {
 }
 
 export function drawMomentumBar(ctx, momentum, teams) {
-  const w = 300, x = (VIEW.width - w) / 2, y = VIEW.height - 34;
-  ctx.fillStyle = 'rgba(5,10,30,0.8)';
-  roundRect(ctx, x - 6, y - 12, w + 12, 26, 6);
+  const w = 380, x = (VIEW.width - w) / 2, y = VIEW.height - 48;
+  ctx.fillStyle = 'rgba(5,10,30,0.85)';
+  roundRect(ctx, x - 8, y - 16, w + 16, 34, 7);
   ctx.fill();
+  ctx.strokeStyle = '#2a3766';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.fillStyle = teams[1].kit;
-  ctx.fillRect(x, y, w / 2, 8);
+  ctx.fillRect(x, y, w / 2, 10);
   ctx.fillStyle = teams[0].kit;
-  ctx.fillRect(x + w / 2, y, w / 2, 8);
-  const mx = x + w / 2 + momentum * (w / 2 - 6);
+  ctx.fillRect(x + w / 2, y, w / 2, 10);
+  const mx = x + w / 2 + momentum * (w / 2 - 8);
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.moveTo(mx, y - 4); ctx.lineTo(mx - 5, y - 11); ctx.lineTo(mx + 5, y - 11);
+  ctx.moveTo(mx, y - 3); ctx.lineTo(mx - 6, y - 12); ctx.lineTo(mx + 6, y - 12);
   ctx.closePath();
   ctx.fill();
-  ctx.font = '700 9px "Segoe UI", Arial, sans-serif';
+  ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('MOMENTUM', VIEW.width / 2, y + 11);
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MOMENTUM', VIEW.width / 2, y + 16);
 }
 
 export function drawEventFeed(ctx, match) {
-  const x = VIEW.width - 316, y = VIEW.height - 118, w = 300;
-  ctx.fillStyle = 'rgba(5,10,30,0.78)';
-  roundRect(ctx, x, y, w, 76, 8);
+  const x = VIEW.width - 336, y = VIEW.height - 128, w = 320;
+  ctx.fillStyle = 'rgba(5,10,30,0.82)';
+  roundRect(ctx, x, y, w, 86, 8);
   ctx.fill();
+  ctx.strokeStyle = '#2a3766';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   match.events.slice(0, 3).forEach((ev, i) => {
-    const ey = y + 15 + i * 22;
+    const ey = y + 17 + i * 25;
     ctx.fillStyle = '#ffd60a';
-    ctx.font = '800 12px "Segoe UI", Arial, sans-serif';
+    ctx.font = '800 13px "Segoe UI", Arial, sans-serif';
     ctx.fillText(ev.minute, x + 10, ey);
+    let size = 13;
+    ctx.font = `600 ${size}px "Segoe UI", Arial, sans-serif`;
+    while (ctx.measureText(ev.text).width > w - 58 && size > 9) {
+      size -= 0.5;
+      ctx.font = `600 ${size}px "Segoe UI", Arial, sans-serif`;
+    }
     ctx.fillStyle = '#eaf2ff';
-    ctx.font = '600 12px "Segoe UI", Arial, sans-serif';
-    const text = ev.text.length > 38 ? ev.text.slice(0, 37) + '…' : ev.text;
-    ctx.fillText(text, x + 46, ey);
+    ctx.fillText(ev.text, x + 50, ey);
   });
 }
 
-// ---- broadcast score bug -------------------------------------------------------
-// TV-style score bug, bottom-left: angled kit-colour bars, abbreviations, big
-// score digits, clock + half, difficulty segment, LIVE dot, and a stats strip
-// (possession + passes) so depth is visible on the cover frame.
 export function drawBroadcastBug(ctx, match) {
   const [t0, t1] = match.teams;
-  const x = 16, y = VIEW.height - 104, w = 352, h = 58;
-  // glass panel with a slanted right edge
+  const x = 16, y = VIEW.height - 122, w = 448, h = 74;
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.lineTo(x + w - 16, y);
+  ctx.lineTo(x + w - 20, y);
   ctx.lineTo(x + w, y + h);
   ctx.lineTo(x, y + h);
   ctx.closePath();
   ctx.clip();
-  ctx.fillStyle = 'rgba(6,10,32,0.94)';
+  ctx.fillStyle = 'rgba(6,10,32,0.95)';
   ctx.fillRect(x, y, w, h);
-  // team colour bars
   ctx.fillStyle = t0.kit;
-  ctx.fillRect(x, y, 10, h / 2);
+  ctx.fillRect(x, y, 12, h / 2);
   ctx.fillStyle = t1.kit;
-  ctx.fillRect(x, y + h / 2, 10, h / 2);
+  ctx.fillRect(x, y + h / 2, 12, h / 2);
   ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  ctx.fillRect(x + 10, y + h / 2 - 0.5, w, 1);
+  ctx.fillRect(x + 12, y + h / 2 - 0.5, w, 1);
   ctx.restore();
   ctx.strokeStyle = '#3d55a3';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.lineTo(x + w - 16, y);
+  ctx.lineTo(x + w - 20, y);
   ctx.lineTo(x + w, y + h);
   ctx.lineTo(x, y + h);
   ctx.closePath();
   ctx.stroke();
-  // abbreviations + scores
   ctx.textBaseline = 'middle';
   [0, 1].forEach((i) => {
-    const ry = y + 15 + i * 29;
+    const ry = y + 19 + i * 37;
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 17px "Segoe UI", Arial, sans-serif';
+    ctx.font = '900 22px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(match.teams[i].short, x + 18, ry);
-    ctx.font = '900 24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(match.teams[i].short, x + 22, ry);
+    ctx.font = '900 32px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(String(match.score[i]), x + 86, ry);
+    ctx.fillText(String(match.score[i]), x + 108, ry);
   });
-  // clock block
   ctx.fillStyle = '#ffd60a';
-  ctx.font = '900 21px "Segoe UI", Arial, sans-serif';
+  ctx.font = '900 27px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(match.clockLabel(), x + 112, y + 16);
+  ctx.fillText(match.clockLabel(), x + 140, y + 20);
   ctx.fillStyle = '#b9cdf5';
-  ctx.font = '800 12px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(match.halfLabel(), x + 114, y + 39);
-  // LIVE dot + difficulty segment
+  ctx.font = '800 15px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(match.halfLabel(), x + 142, y + 49);
   ctx.fillStyle = '#ff5964';
   ctx.beginPath();
-  ctx.arc(x + 196, y + 15, 4.5, 0, Math.PI * 2);
+  ctx.arc(x + 250, y + 19, 5.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('LIVE', x + 204, y + 15);
+  ctx.font = '800 13px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('LIVE', x + 260, y + 19);
   ctx.fillStyle = '#ffb703';
-  roundRect(ctx, x + 190, y + 30, 78, 17, 8);
+  roundRect(ctx, x + 244, y + 38, 92, 21, 10);
   ctx.fill();
   ctx.fillStyle = '#1a1200';
-  ctx.font = '900 11px "Segoe UI", Arial, sans-serif';
+  ctx.font = '900 13px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(match.difficulty.label, x + 229, y + 39);
-  // tournament tag, right of the LIVE mark
+  ctx.fillText(match.difficulty.label, x + 290, y + 49);
   ctx.fillStyle = '#8ecae6';
-  ctx.font = '800 10px "Segoe UI", Arial, sans-serif';
+  ctx.font = '800 13px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('NEON LEAGUE', x + 240, y + 15);
-  // stats strip under the bug: possession + passes, both teams
-  const sy = y + h + 6;
-  ctx.fillStyle = 'rgba(6,10,32,0.9)';
-  roundRect(ctx, x, sy, 330, 22, 6);
+  ctx.fillText(match.formations ? match.formations[match.humanTeam] : '', x + 352, y + 19);
+  ctx.fillStyle = '#5a6ea8';
+  ctx.font = '700 11px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('FORMATION', x + 352, y + 38);
+  const sy = y + h + 7;
+  ctx.fillStyle = 'rgba(6,10,32,0.92)';
+  roundRect(ctx, x, sy, 420, 28, 7);
   ctx.fill();
   ctx.strokeStyle = '#2a3766';
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   const [s0, s1] = match.stats;
-  ctx.font = '700 11.5px "Segoe UI", Arial, sans-serif';
+  ctx.font = '700 14px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#b9cdf5';
-  ctx.fillText('POSS', x + 10, sy + 11);
+  ctx.fillText('POSS', x + 12, sy + 14);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${match.possessionShare(0)}%`, x + 50, sy + 11);
+  ctx.fillText(`${match.possessionShare(0)}%`, x + 62, sy + 14);
   ctx.fillStyle = '#5a6ea8';
-  ctx.fillText('—', x + 84, sy + 11);
+  ctx.fillText('—', x + 104, sy + 14);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${match.possessionShare(1)}%`, x + 98, sy + 11);
+  ctx.fillText(`${match.possessionShare(1)}%`, x + 120, sy + 14);
   ctx.fillStyle = '#b9cdf5';
-  ctx.fillText('PASSES', x + 140, sy + 11);
+  ctx.fillText('SHOTS', x + 170, sy + 14);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${s0.passesCompleted}/${s0.passes}`, x + 192, sy + 11);
+  ctx.fillText(`${s0.shots}`, x + 224, sy + 14);
   ctx.fillStyle = '#5a6ea8';
-  ctx.fillText('—', x + 240, sy + 11);
+  ctx.fillText('—', x + 244, sy + 14);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${s1.passesCompleted}/${s1.passes}`, x + 254, sy + 11);
+  ctx.fillText(`${s1.shots}`, x + 260, sy + 14);
+  ctx.fillStyle = '#b9cdf5';
+  ctx.fillText('PASSES', x + 292, sy + 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${s0.passesCompleted}/${s0.passes}`, x + 354, sy + 14);
 }
 
-// ---- trophy --------------------------------------------------------------------
 export function drawTrophy(ctx, cx, cy, scale = 1) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -1003,7 +1001,6 @@ export function drawTrophy(ctx, cx, cy, scale = 1) {
   gold.addColorStop(0.5, '#ffc61a');
   gold.addColorStop(1, '#c98a00');
   ctx.fillStyle = gold;
-  // cup body
   ctx.beginPath();
   ctx.moveTo(-30, -44);
   ctx.lineTo(30, -44);
@@ -1013,7 +1010,6 @@ export function drawTrophy(ctx, cx, cy, scale = 1) {
   ctx.quadraticCurveTo(-20, 12, -24, -8);
   ctx.closePath();
   ctx.fill();
-  // handles
   ctx.strokeStyle = '#e8a90c';
   ctx.lineWidth = 6;
   ctx.beginPath();
@@ -1022,7 +1018,6 @@ export function drawTrophy(ctx, cx, cy, scale = 1) {
   ctx.beginPath();
   ctx.arc(34, -30, 11, Math.PI * 1.5, Math.PI * 0.6, true);
   ctx.stroke();
-  // rim + star
   ctx.fillStyle = '#fff3b0';
   ctx.fillRect(-32, -48, 64, 6);
   ctx.fillStyle = '#8a5a00';
@@ -1030,7 +1025,6 @@ export function drawTrophy(ctx, cx, cy, scale = 1) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('★', 0, -22);
-  // stem + base
   ctx.fillStyle = gold;
   ctx.fillRect(-4, 16, 8, 10);
   ctx.fillStyle = '#5a3d00';

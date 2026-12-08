@@ -47,15 +47,21 @@ export function makePlayerRuntime(teamIndex, slot, spec) {
     diveT: 0,               // goalkeeper dive animation timer
     diveDir: 0,
     celebrateT: 0,
+    kneeSlideT: 0,          // scorer's knee-slide celebration timer
+    kickT: 0,               // shooting follow-through pose timer
+    skillT: 0,              // stepover burst timer
+    skillCooldown: 0,
+    skillTargetX: 0,
+    skillTargetY: 0,
+    beatenT: 0,             // stumbled after being beaten by a skill move
+    protestT: 0,            // arms-wide protest while the referee shows a card
+    impactT: 0,             // fresh-legs pace surge after coming on as a sub
     thinkCooldown: 0,
     targetX: 0, targetY: 0,
     hasBallTicks: 0,
   };
 }
 
-// The referee: same locomotion fields as a player so steerPlayer drives him,
-// plus officiating state (card scene, centre-point, whistle) the renderer reads.
-// He never touches the ball or the players, so the match outcome is unchanged.
 export function makeReferee() {
   return {
     x: PITCH.length / 2 - 4, y: PITCH.width / 2 - 9.5,
@@ -77,11 +83,7 @@ export function makeReferee() {
   };
 }
 
-// Assistant referees (linesmen): one patrols each touchline in opposite halves,
-// complementing the referee's diagonal. flagT > 0 while the flag is raised;
-// flagKind says why (foul, offside, corner, goal kick, or the goal-confirm run).
 export function makeAssistant(side) {
-  // side 0: far touchline, left half. side 1: near touchline, right half.
   return {
     side,
     x: side === 0 ? 30 : 75,
@@ -97,8 +99,6 @@ export function makeAssistant(side) {
   };
 }
 
-// Fourth official: stands at halfway on the near touchline, raises the
-// substitution board when a change is made.
 export function makeFourthOfficial() {
   return {
     x: PITCH.length / 2 + 7, y: PITCH.width - 1.2,
@@ -188,8 +188,6 @@ function pushTrail(ball) {
   if (ball.trail.length > 24) ball.trail.shift();
 }
 
-// Long sides are rooftop boards: the ball banks back into play.
-// Goal lines are soccer rules: goal, corner, or goal kick — match.js decides the restart.
 export function resolveBoundaries(ball) {
   if (ball.y < 0.25) { ball.y = 0.25; ball.vy = Math.abs(ball.vy) * 0.72; return 'board'; }
   if (ball.y > PITCH.width - 0.25) { ball.y = PITCH.width - 0.25; ball.vy = -Math.abs(ball.vy) * 0.72; return 'board'; }

@@ -6,6 +6,7 @@ import { FORMATIONS, teamRatings } from './teams.js';
 import { TEAMMATE_AI } from './difficulty.js';
 import { attackDirection, goalXFor, ownGoalXFor, teamPlayers, nearestTo, decideCarrierAction, pressingAssignments, runIntoSpace, goalkeeperPlan, keeperSaveChance } from './ai.js';
 import { commentOnGoal, commentOnSave, commentOnFoul, commentOnMiss, commentOnKickoff, commentOnHalfTime, commentOnFullTime, commentOnPenalty, minuteLabel } from './commentary.js';
+import { applyFormation, nextFormation, chooseAiFormation, doStepover, SUB_IMPACT_SECONDS, SUB_IMPACT_PACE, BEATEN_PACE } from './tactics.js';
 import { clamp, dist } from './rng.js';
 
 export const PHASES = ['kickoff', 'play', 'goal', 'restart', 'halftime', 'fulltime', 'shootout', 'shootout-end'];
@@ -36,6 +37,10 @@ export class Match {
     this.scorers = [];
     this.stats = [freshStats(), freshStats()];
     this.momentum = 0;                  // -1 (team B on top) .. 1 (team A on top)
+    this.momentumHistory = [];          // sampled every ~5 display minutes for the stats graph
+    this.momentumSampleT = 0;
+    this.formations = [teams[0].formation, teams[1].formation];
+    this.formationCheckT = 0;
     this.controlled = null;
     this.shotCharge = 0;
     this.passAim = null;
@@ -76,7 +81,7 @@ export class Match {
     for (const p of this.players) {
       if (p.sentOff) continue;
       const spec = this.teams[p.teamIndex];
-      const slot = FORMATIONS[spec.formation][p.slot];
+      const slot = FORMATIONS[this.formations[p.teamIndex]][p.slot];
       const dir = attackDirection(p.teamIndex);
       const ownX = ownGoalXFor(p.teamIndex);
       p.homeX = ownX + dir * slot[0] * PITCH.length;
@@ -88,7 +93,6 @@ export class Match {
     const taker = teamPlayers(this, kickoffTeam).find((p) => p.role === 'FW') ?? teamPlayers(this, kickoffTeam)[1];
     taker.x = PITCH.length / 2 - attackDirection(kickoffTeam) * 0.7;
     taker.y = PITCH.width / 2;
-    // The referee takes his kickoff spot at the edge of the centre circle.
     const ref = this.referee;
     ref.x = PITCH.length / 2 - 4; ref.y = PITCH.width / 2 - 9.5;
     ref.vx = 0; ref.vy = 0; ref.facing = 0;
@@ -103,6 +107,35 @@ export class Match {
     this.crowdT = 0;
   }
 
+  setFormation(teamIndex, formationName) {
+    if (this.formations[teamIndex] === formationName) return false;
+    applyFormation(this, teamIndex, formationName);
+    this.pushEvent(`${this.teams[teamIndex].short} switch to ${formationName}.`);
+    return true;
+  }
+
+  cycleFormation(teamIndex) {
+    return this.setFormation(teamIndex, nextFormation(this.formations[teamIndex]));
+  }
+
+  adaptAiFormations() {
+    this.formationCheckT -= TICK;
+    if (this.formationCheckT > 0) return;
+    this.formationCheckT = 8;
+    for (const teamIndex of [0, 1]) {
+      if (teamIndex === this.humanTeam && !this.autoplay) continue;
+      this.setFormation(teamIndex, chooseAiFormation(this, teamIndex));
+    }
+  }
+
+  sampleMomentum() {
+    this.momentumSampleT += TICK;
+    if (this.momentumSampleT < 7.5) return;
+    this.momentumSampleT = 0;
+    this.momentumHistory.push({ minute: Math.round(this.displayMinutes()), value: this.momentum });
+    if (this.momentumHistory.length > 40) this.momentumHistory.shift();
+  }
+
   pickControlled() {
     const mine = teamPlayers(this, this.humanTeam).filter((p) => p.role !== 'GK');
     if (this.ball.owner && this.ball.owner.teamIndex === this.humanTeam) {
@@ -112,14 +145,11 @@ export class Match {
     this.controlled = nearestTo(this, this.humanTeam, this.ball.x, this.ball.y, 'GK') ?? mine[0];
   }
 
-  // ---- actions -------------------------------------------------------------
   doPass(player, aimX, aimY, through = false) {
     const angle = Math.atan2(aimY - player.y, aimX - player.x);
     const d = dist(player.x, player.y, aimX, aimY);
     const power = clamp(6 + d * 0.55 + (through ? 3 : 0), 7, 26);
     player.facing = angle;
-    // Offside snapshot: where every attacker stood as the ball was played,
-    // and the second-last defender's line (goalkeeper included).
     const dir = attackDirection(player.teamIndex);
     const oppXs = teamPlayers(this, 1 - player.teamIndex).map((p) => p.x * dir).sort((a, b) => b - a);
     this.ball.offsideLine = (oppXs[1] ?? oppXs[0] ?? 0) * dir;
@@ -140,8 +170,6 @@ export class Match {
     const line = (ball.offsideLine ?? 0) * dir;
     const ballX = (ball.passBallX ?? 0) * dir;
     const halfway = (PITCH.length / 2) * dir;
-    // Beyond the second-last defender, ahead of the ball, in the opponents'
-    // half — with a small margin so borderline runs stay onside.
     return rx > line + 1.2 && rx > ballX && rx > halfway;
   }
 
@@ -175,6 +203,7 @@ export class Match {
     const power = 16 + power01 * 18;
     const lift = power01 > 0.55 ? (power01 - 0.55) * 14 : 0;
     player.facing = angle;
+    player.kickT = 0.45;
     kickBall(this.ball, player, angle, power, lift);
     this.ball.passXs = null;
     this.ball.passFrom = null;
@@ -196,7 +225,6 @@ export class Match {
       this.resolveFoul(player, carrier);
       return;
     }
-    // Clean steal: carrier stumbles, tackler takes the ball.
     this.ball.owner = player;
     this.ball.passXs = null;
     this.ball.passFrom = null;
@@ -224,9 +252,6 @@ export class Match {
     } else {
       this.pushEvent(commentOnFoul(this, offender, card));
     }
-    // The referee owns the moment: whistle, then either the card held high in
-    // front of the offender or an arm pointing the free kick's way. The
-    // assistant on that side flags the foul in support.
     const ref = this.referee;
     ref.whistleT = 0.6;
     this.raiseFlag(victim.x, 'foul', 2.4);
@@ -265,7 +290,6 @@ export class Match {
     this.lastGoalTeam = teamIndex;
     this.momentum = clamp(this.momentum + (teamIndex === 0 ? 0.55 : -0.55), -1, 1);
     this.pushEvent(commentOnGoal(this, scorer));
-    // Goal confirmed: whistle, then the arm points back to the centre circle.
     const ref = this.referee;
     ref.mode = 'point';
     ref.pointT = 1.9;
@@ -274,6 +298,7 @@ export class Match {
     ref.card = null; ref.offender = null; ref.cardRaise = 0;
     this.raiseFlag(this.ball.x, 'goal', 2.2);
     scorer.celebrateT = 2.4;
+    scorer.kneeSlideT = 1.8;
     this.crowdMood = 'celebrate';
     this.crowdT = 0;
     this.spawnConfetti(scorer.x, scorer.y);
@@ -295,7 +320,6 @@ export class Match {
   }
 
   placeForRestart() {
-    // Everyone drifts back toward shape; the restart taker stands over the ball.
     const taker = nearestTo(this, this.restartTeam, this.restartX, this.restartY, 'GK');
     if (this.restartKind === 'goalkick') {
       const keeper = teamPlayers(this, this.restartTeam).find((p) => p.role === 'GK');
@@ -310,30 +334,30 @@ export class Match {
     if (taker) { taker.x = this.restartX - attackDirection(this.restartTeam) * 0.8; taker.y = this.restartY; this.ball.owner = taker; }
   }
 
-  substitutePlayer(teamIndex) {
+  substitutePlayer(teamIndex, force = false) {
     if (this.subsUsed[teamIndex] >= 3) return false;
     const spec = this.teams[teamIndex];
     const onPitch = this.players.filter((p) => p.teamIndex === teamIndex);
     const tired = [...onPitch].filter((p) => p.role !== 'GK' && !p.sentOff).sort((a, b) => a.stamina - b.stamina)[0];
-    if (!tired || tired.stamina > 55) return false;
+    if (!tired || (!force && tired.stamina > 55)) return false;
     const benchSpec = spec.players[7 + this.subsUsed[teamIndex]];
     if (!benchSpec) return false;
     const fresh = makePlayerRuntime(teamIndex, tired.slot, benchSpec);
     fresh.x = tired.x; fresh.y = tired.y; fresh.homeX = tired.homeX; fresh.homeY = tired.homeY;
     fresh.facing = tired.facing;
+    fresh.impactT = SUB_IMPACT_SECONDS;   // fresh legs: pace surge on entry
     if (this.ball.owner === tired) this.ball.owner = fresh;
     if (this.controlled === tired) this.controlled = fresh;
     this.players[this.players.indexOf(tired)] = fresh;
     this.subsUsed[teamIndex]++;
     this.stats[teamIndex].subs++;
-    this.pushEvent(`Substitution: ${fresh.name} on for ${tired.name}.`);
+    this.pushEvent(`Sub: ${fresh.name} on — fresh legs!`);
     this.fourth.subT = 3.2;
     this.fourth.boardOn = fresh.number;
     this.fourth.boardOff = tired.number;
     return true;
   }
 
-  // ---- main step -------------------------------------------------------------
   step(input = {}) {
     this.tickCount++;
     this.phaseT += TICK;
@@ -373,6 +397,8 @@ export class Match {
     if (this.clockSec >= HALF_SECONDS) { this.endHalf(); return; }
 
     this.applyHumanInput(input);
+    this.adaptAiFormations();
+    this.sampleMomentum();
     this.thinkAI();
     this.movePlayers();
     const boundary = stepBallPhysics(this.ball, TICK);
@@ -411,9 +437,6 @@ export class Match {
     if (this.ball.owner) stepBallPhysics(this.ball, TICK);
   }
 
-  // ---- officials ---------------------------------------------------------------
-  // Referee, two assistants and the fourth official. Pure functions of match
-  // state: no rng, no contact with players or ball, so results never change.
   stepOfficials() {
     const ref = this.referee;
     if (ref.whistleT > 0) ref.whistleT -= TICK;
@@ -421,6 +444,7 @@ export class Match {
     let tx, ty, pace = 1.08;
     if (ref.mode === 'card' && ref.offender) {
       const o = ref.offender;
+      o.protestT = 0.5;   // arms wide at the referee while the card is shown
       const dx = this.ball.x - o.x, dy = this.ball.y - o.y;
       const d = Math.hypot(dx, dy) || 1;
       tx = o.x + (dx / d) * 1.7; ty = o.y + (dy / d) * 1.7;
@@ -440,8 +464,6 @@ export class Match {
     } else if (this.phase === 'halftime' || this.phase === 'fulltime' || this.phase === 'shootout-end') {
       tx = PITCH.length / 2; ty = PITCH.width / 2 - 6;
     } else {
-      // Diagonal system: bottom-left to top-right as play advances, pulled
-      // toward the ball's lane so the referee stays close to the action.
       const bx = this.ball.x, by = this.ball.y;
       tx = clamp(14 + (bx / PITCH.length) * 77 + (bx - PITCH.length / 2) * 0.06, 7, 98);
       ty = clamp(57 - (bx / PITCH.length) * 46 + (by - PITCH.width / 2) * 0.38, 6, 62);
@@ -452,7 +474,6 @@ export class Match {
     } else if (ref.mode === 'point') {
       ref.facing = ref.pointDir > 0 ? 0 : Math.PI;
     }
-    // Keep clear of the players without ever affecting them.
     for (const p of this.players) {
       if (p.sentOff) continue;
       const d = dist(ref.x, ref.y, p.x, p.y);
@@ -483,7 +504,6 @@ export class Match {
   }
 
   raiseFlag(nearX, kind, seconds) {
-    // The assistant whose half holds the incident raises the flag.
     const a = nearX < PITCH.length / 2 ? this.assistants[0] : this.assistants[1];
     a.flagT = seconds;
     a.flagKind = kind;
@@ -493,7 +513,13 @@ export class Match {
   celebrationStep() {
     for (const p of this.players) {
       if (p.sentOff) continue;
-      if (p.celebrateT > 0) {
+      if (p.kneeSlideT > 0) {
+        p.kneeSlideT -= TICK;
+        p.celebrateT = Math.max(p.celebrateT - TICK, 0.4);
+        const dir = attackDirection(p.teamIndex);
+        const cornerY = p.y < PITCH.width / 2 ? 6 : PITCH.width - 6;
+        steerPlayer(p, p.x + dir * 3.2, cornerY, 0.55, TICK);
+      } else if (p.celebrateT > 0) {
         p.celebrateT -= TICK;
         steerPlayer(p, p.x + Math.cos(p.facing) * 2, p.y, 0.4, TICK);
       } else {
@@ -523,6 +549,9 @@ export class Match {
     const sprinting = !!input.sprint;
     if (hasBall) {
       me.hasBallTicks++;
+      if (input.skillPressed && doStepover(this, me)) {
+        this.pushEvent(`Stepover! ${me.name} beats his man!`);
+      }
       if (input.shootHeld) this.shotCharge = clamp(this.shotCharge + TICK * 1.6, 0, 1);
       if (input.shootReleased && this.shotCharge > 0.05) {
         const aim = (input.my || 0) * (PITCH.goalWidth / 2 - 0.6);
@@ -596,8 +625,6 @@ export class Match {
       if (hasBall) {
         p.hasBallTicks++;
         const goalX = goalXFor(p.teamIndex);
-        // Dribble at goal but veer away from the nearest presser so attacks
-        // bend around pressure instead of running straight into it.
         let evadeY = 0;
         let nearestD = Infinity;
         for (const o of teamPlayers(this, 1 - p.teamIndex)) {
@@ -607,12 +634,13 @@ export class Match {
         const dribbleTarget = { x: goalX, y: PITCH.width / 2 + (p.y - PITCH.width / 2) * 0.35 + (nearestD < 6 ? evadeY : 0) };
         p.targetX = dribbleTarget.x; p.targetY = dribbleTarget.y;
         p.sprintIntent = p.stamina > 35;
+        if (nearestD < 3.6 && p.skillCooldown <= 0 && p.thinkCooldown <= 0 && this.rng.chance(diff.skillRate ?? 0)) {
+          if (doStepover(this, p)) p.thinkCooldown = 14;
+        }
         if (p.thinkCooldown <= 0) {
           p.thinkCooldown = 10 + this.rng.int(0, 8);
           const action = decideCarrierAction(this, p, diff);
           if (action.type === 'shoot') {
-            // Long shots spray wider: accuracy fades with distance, so the
-            // goals come from worked close-range chances, not pot-shots.
             const shotDist = dist(p.x, p.y, goalX, PITCH.width / 2);
             const effAccuracy = clamp(diff.shotAccuracy - Math.max(0, shotDist - 18) * 0.012, 0.15, 0.95);
             const accurate = this.rng.chance(effAccuracy);
@@ -642,7 +670,6 @@ export class Match {
           }
         }
       } else {
-        // Loose ball: nearest chases after the difficulty reaction delay.
         const chaser = nearestTo(this, p.teamIndex, ball.x, ball.y, 'GK');
         if (chaser === p) {
           p.targetX = ball.x + ball.vx * 0.25; p.targetY = ball.y + ball.vy * 0.25;
@@ -658,10 +685,28 @@ export class Match {
   movePlayers() {
     for (const p of this.players) {
       if (p.sentOff) continue;
-      if (!this.autoplay && p === this.controlled) continue;
+      if (p.skillCooldown > 0) p.skillCooldown -= TICK;
+      if (p.kickT > 0) p.kickT -= TICK;
+      if (p.protestT > 0) p.protestT -= TICK;
+      if (p.beatenT > 0) p.beatenT -= TICK;
+      if (p.impactT > 0) p.impactT -= TICK;
+      if (!this.autoplay && p === this.controlled) {
+        if (p.skillT > 0) {
+          p.skillT -= TICK;
+          steerPlayer(p, p.skillTargetX, p.skillTargetY, 1.5, TICK);
+        }
+        continue;
+      }
       const diff = p.teamIndex === this.humanTeam ? TEAMMATE_AI : this.difficulty;
-      const speedScale = (p.sprintIntent ? 1.22 : 0.9) * diff.speedScale;
-      steerPlayer(p, p.targetX ?? p.homeX, p.targetY ?? p.homeY, speedScale, TICK);
+      let speedScale = (p.sprintIntent ? 1.22 : 0.9) * diff.speedScale;
+      if (p.beatenT > 0) speedScale *= BEATEN_PACE;          // stumbling after a stepover
+      if (p.impactT > 0) speedScale *= SUB_IMPACT_PACE;       // fresh legs off the bench
+      if (p.skillT > 0) {
+        p.skillT -= TICK;
+        steerPlayer(p, p.skillTargetX, p.skillTargetY, 1.5 * diff.speedScale, TICK);
+      } else {
+        steerPlayer(p, p.targetX ?? p.homeX, p.targetY ?? p.homeY, speedScale, TICK);
+      }
       applyStaminaDrain(p, !!p.sprintIntent, !!p.sprintIntent, TICK);
       applyStaminaRecovery(p, TICK);
       if (p.diveT > 0) p.diveT -= TICK;
@@ -698,7 +743,6 @@ export class Match {
       return;
     }
     if (ball.owner) return;
-    // Loose ball: interceptions, keeper saves, pickups.
     const speed = ballSpeed(ball);
     for (const p of this.players) {
       if (p.sentOff) continue;
@@ -728,8 +772,6 @@ export class Match {
       if (d < 1.05 && ball.z < 1.6) {
         if (ball.beatenBy === p) continue;   // already beaten by this shot
         if (speed > 17 && p.role !== 'GK') continue;   // too hot to control
-        // The passer cannot instantly re-collect his own pass: the ball must
-        // travel clear first, or every straight pass fizzles at his feet.
         if (ball.passFrom === p && dist(ball.x, ball.y, ball.kickX ?? ball.x, ball.kickY ?? ball.y) < 2.2) continue;
         if (p.role !== 'GK' && this.isOffside(p)) { this.resolveOffside(p); return; }
         ball.owner = p;
@@ -745,7 +787,6 @@ export class Match {
         return;
       }
     }
-    // A shot that drifts dead past the post reads as a miss.
     if (ball.shotBy && speed < 2.5) {
       this.pushEvent(commentOnMiss(this, ball.shotBy));
       ball.shotBy = null;
@@ -761,7 +802,6 @@ export class Match {
     return total === 0 ? 50 : Math.round((this.stats[teamIndex].possessionTicks / total) * 100);
   }
 
-  // ---- penalty shootout ------------------------------------------------------
   startShootout() {
     this.shootout = {
       kicks: [[], []],
@@ -808,7 +848,6 @@ export class Match {
     s.ballT = 0;
     s.phase = 'aim';
     s.phaseT = 0;
-    // Referee level with the penalty spot, whistle ready for the kick.
     const ref = this.referee;
     ref.mode = 'shootout';
     ref.spotX = s.ballX;
@@ -908,9 +947,6 @@ function freshStats() {
   };
 }
 
-// ---- tournament bracket ------------------------------------------------------
-// Eight clubs, quarter-finals to final. The human club plays its ties for real;
-// the other ties are simulated from squad ratings when the bracket advances.
 
 export function makeBracket(teamIds) {
   return {
