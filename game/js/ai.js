@@ -87,11 +87,23 @@ export function decideCarrierAction(match, carrier, difficulty) {
   const distGoal = dist(carrier.x, carrier.y, goalX, PITCH.width / 2);
   const pressure = nearestOpponentDistance(match, carrier);
   const angleToGoal = Math.abs(Math.atan2(PITCH.width / 2 - carrier.y, (goalX - carrier.x) * dir));
-  if (distGoal < 34 && angleToGoal < 1.05) {
-    const shootBias = 0.35 + (carrier.spec.shot / 100) * (distGoal < 16 ? 0.62 : 0.4);
+  // Shooting appetite scales with difficulty: a Legend carrier is ruthless in
+  // range, a Beginner carrier needs the chance gift-wrapped. In range, the
+  // carrier works a shot instead of recycling possession sideways.
+  const angleLimit = 0.85 + difficulty.shotAccuracy * 0.3;
+  const shootRange = 30 + difficulty.shotAccuracy * 8;
+  if (distGoal < shootRange && angleToGoal < angleLimit) {
+    const close = distGoal < 17;
+    // Mid-range shots stay selective so carriers carry the ball into close
+    // range, where finishing (and goals) actually happen.
+    const shootBias = clamp(
+      (close ? 0.3 : 0.12) + (carrier.spec.shot / 100) * (close ? 0.5 : 0.22) + (difficulty.shotAccuracy - 0.55) * (close ? 0.55 : 0.85),
+      0.05, 0.97);
     if (match.rng.chance(shootBias)) return { type: 'shoot' };
   }
-  if (pressure < 5 || match.rng.chance(0.3)) {
+  const inRange = distGoal < 36;
+  const passPressure = inRange ? 5.2 - difficulty.shotAccuracy * 2.2 : 5;
+  if (pressure < passPressure || (!inRange && match.rng.chance(0.3))) {
     const pass = choosePassTarget(match, carrier, difficulty, distGoal > 40);
     if (pass) return { type: 'pass', pass };
   }
@@ -165,14 +177,17 @@ export function goalkeeperPlan(match, keeper, difficulty) {
     const crossY = ball.y + ball.vy * t;
     if (Math.abs(crossY - midY) < PITCH.goalWidth / 2 + 1.5) {
       plan.dive = { dir: Math.sign(crossY - keeper.y) || 1, crossY, t };
+      plan.y = clamp(crossY, midY - 4.6, midY + 4.6);   // dive toward the ball's line
     }
   }
   return plan;
 }
 
 export function keeperSaveChance(difficulty, shotPower, placement) {
-  const base = difficulty.keeperSaveRate * 0.88;
-  const powerPenalty = clamp((shotPower - 16) * 0.014, 0, 0.26);
-  const placementPenalty = clamp(Math.abs(placement) * 0.06, 0, 0.24);
-  return clamp(base - powerPenalty - placementPenalty, 0.04, 0.9);
+  // A keeper who reaches the shot's line usually keeps it out; power and
+  // corner placement are what beat him. Difficulty shifts the whole curve.
+  const base = 0.42 + difficulty.keeperSaveRate * 0.56;
+  const powerPenalty = clamp((shotPower - 16) * 0.005, 0, 0.08);
+  const placementPenalty = clamp(Math.abs(placement) * 0.03, 0, 0.09);
+  return clamp(base - powerPenalty - placementPenalty, 0.05, 0.93);
 }

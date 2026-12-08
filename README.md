@@ -26,8 +26,13 @@ Open `game/index.html` in a desktop browser — no build step, no network.
 - Shaped footballers with heads, kit torsos, animated legs, and readable
   shirt numbers; the controlled player carries a name tag and stamina bar.
 - A complete match loop: kickoff, two halves on a broadcast clock, goals,
-  fouls with yellow/red cards (a sending-off means 6v7), corners, goal kicks,
-  free kicks, substitutions, full-time result.
+  fouls with yellow/red cards (a sending-off means 6v7), offside, corners,
+  goal kicks, free kicks, substitutions, full-time result.
+- Match officials on the pitch: a referee running the diagonal who blows
+  the whistle, shows cards to offenders and points to the centre circle
+  after goals; two assistant referees patrolling the touchlines with flags
+  for offside, fouls, corners and goal kicks; a fourth official raising
+  the substitution board. Corner flags mark all four corners.
 - AI that shapes moves: scored passing lanes, two-man pressing, teammates
   sprinting into space, and a goalkeeper who reads shots and dives.
 - Rooftop boards on the long sides bank the ball back into play; goal-line

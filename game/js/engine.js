@@ -53,6 +53,62 @@ export function makePlayerRuntime(teamIndex, slot, spec) {
   };
 }
 
+// The referee: same locomotion fields as a player so steerPlayer drives him,
+// plus officiating state (card scene, centre-point, whistle) the renderer reads.
+// He never touches the ball or the players, so the match outcome is unchanged.
+export function makeReferee() {
+  return {
+    x: PITCH.length / 2 - 4, y: PITCH.width / 2 - 9.5,
+    vx: 0, vy: 0,
+    facing: 0,
+    runPhase: 0,
+    speedNow: 0,
+    stamina: 100,
+    spec: { pace: 92, stamina: 100, skin: '#c98d5f', hair: '#1c1410' },
+    mode: 'follow',           // follow | card | point | shootout
+    card: null,               // 'yellow' | 'red' while a card scene runs
+    cardT: 0,                 // seconds since the card scene began
+    cardRaise: 0,             // 0 (arm down) .. 1 (card held high)
+    offender: null,           // player being shown the card
+    whistleT: 0,              // >0 while the whistle is at his lips
+    pointT: 0,                // >0 while an arm points (centre circle / free kick)
+    pointDir: 1,              // +1 toward the right goal, -1 toward the left
+    spotX: 0, spotY: 0,       // shootout standing spot
+  };
+}
+
+// Assistant referees (linesmen): one patrols each touchline in opposite halves,
+// complementing the referee's diagonal. flagT > 0 while the flag is raised;
+// flagKind says why (foul, offside, corner, goal kick, or the goal-confirm run).
+export function makeAssistant(side) {
+  // side 0: far touchline, left half. side 1: near touchline, right half.
+  return {
+    side,
+    x: side === 0 ? 30 : 75,
+    y: side === 0 ? 2.0 : PITCH.width - 2.0,
+    vx: 0, vy: 0,
+    facing: side === 0 ? 0 : Math.PI,
+    runPhase: 0,
+    speedNow: 0,
+    stamina: 100,
+    spec: { pace: 86, stamina: 100, skin: side === 0 ? '#8a5a3b' : '#f2c9a0', hair: '#101010' },
+    flagT: 0,
+    flagKind: null,
+  };
+}
+
+// Fourth official: stands at halfway on the near touchline, raises the
+// substitution board when a change is made.
+export function makeFourthOfficial() {
+  return {
+    x: PITCH.length / 2 + 7, y: PITCH.width - 1.2,
+    facing: -Math.PI / 2,
+    spec: { pace: 60, stamina: 100, skin: '#e8b98d', hair: '#3a2412' },
+    subT: 0,
+    boardOn: 0, boardOff: 0,
+  };
+}
+
 export function playerTopSpeed(player, sprinting) {
   const base = 4.2 + (player.spec.pace / 100) * 3.4;         // 4.2 .. 7.6 m/s
   const tired = 0.72 + 0.28 * (player.stamina / 100);
@@ -88,6 +144,9 @@ export function kickBall(ball, from, angle, power, lift = 0) {
   ball.owner = null;
   ball.x = from.x + Math.cos(angle) * 0.55;
   ball.y = from.y + Math.sin(angle) * 0.55;
+  ball.kickX = ball.x;
+  ball.kickY = ball.y;
+  ball.beatenBy = null;
   ball.vx = Math.cos(angle) * power;
   ball.vy = Math.sin(angle) * power;
   ball.vz = lift;

@@ -1,7 +1,7 @@
 // Match state machine: kickoff, halves, goals, fouls and cards, restarts, full-time,
 // penalty shootouts and the eight-team Neon League bracket. Owns every rule the
 // screenshots must prove; the renderer only draws what this file decides.
-import { PITCH, TICK, HALF_SECONDS, makeBall, makePlayerRuntime, kickBall, stepBallPhysics, steerPlayer, separatePlayers, applyStaminaDrain, applyStaminaRecovery, ballSpeed } from './engine.js';
+import { PITCH, TICK, HALF_SECONDS, makeBall, makePlayerRuntime, makeReferee, makeAssistant, makeFourthOfficial, kickBall, stepBallPhysics, steerPlayer, separatePlayers, applyStaminaDrain, applyStaminaRecovery, ballSpeed } from './engine.js';
 import { FORMATIONS, teamRatings } from './teams.js';
 import { TEAMMATE_AI } from './difficulty.js';
 import { attackDirection, goalXFor, ownGoalXFor, teamPlayers, nearestTo, decideCarrierAction, pressingAssignments, runIntoSpace, goalkeeperPlan, keeperSaveChance } from './ai.js';
@@ -22,6 +22,10 @@ export class Match {
       spec.players.slice(0, 7).forEach((p, slot) => this.players.push(makePlayerRuntime(teamIndex, slot, p)));
     });
     this.ball = makeBall();
+    this.referee = makeReferee();
+    this.assistants = [makeAssistant(0), makeAssistant(1)];
+    this.fourth = makeFourthOfficial();
+    this.restartHold = 1.1;     // restart pause; longer while a card is shown
     this.score = [0, 0];
     this.half = 1;
     this.clockSec = 0;
@@ -84,6 +88,12 @@ export class Match {
     const taker = teamPlayers(this, kickoffTeam).find((p) => p.role === 'FW') ?? teamPlayers(this, kickoffTeam)[1];
     taker.x = PITCH.length / 2 - attackDirection(kickoffTeam) * 0.7;
     taker.y = PITCH.width / 2;
+    // The referee takes his kickoff spot at the edge of the centre circle.
+    const ref = this.referee;
+    ref.x = PITCH.length / 2 - 4; ref.y = PITCH.width / 2 - 9.5;
+    ref.vx = 0; ref.vy = 0; ref.facing = 0;
+    ref.mode = 'follow'; ref.card = null; ref.offender = null; ref.cardRaise = 0;
+    ref.whistleT = 0.6; ref.pointT = 0;
     this.ball = makeBall();
     this.ball.owner = taker;
     this.ball.lastTouch = kickoffTeam;
@@ -108,10 +118,53 @@ export class Match {
     const d = dist(player.x, player.y, aimX, aimY);
     const power = clamp(6 + d * 0.55 + (through ? 3 : 0), 7, 26);
     player.facing = angle;
+    // Offside snapshot: where every attacker stood as the ball was played,
+    // and the second-last defender's line (goalkeeper included).
+    const dir = attackDirection(player.teamIndex);
+    const oppXs = teamPlayers(this, 1 - player.teamIndex).map((p) => p.x * dir).sort((a, b) => b - a);
+    this.ball.offsideLine = (oppXs[1] ?? oppXs[0] ?? 0) * dir;
+    this.ball.passBallX = player.x;
+    this.ball.passXs = new Map(teamPlayers(this, player.teamIndex).map((p) => [p, p.x]));
     kickBall(this.ball, player, angle, power, through ? 1.2 : 0);
     this.ball.intendedReceiver = null;
     this.stats[player.teamIndex].passes++;
     this.ball.passFrom = player;
+  }
+
+  isOffside(receiver) {
+    const ball = this.ball;
+    if (!ball.passFrom || ball.passFrom.teamIndex !== receiver.teamIndex || ball.passFrom === receiver) return false;
+    if (!ball.passXs || !ball.passXs.has(receiver)) return false;
+    const dir = attackDirection(receiver.teamIndex);
+    const rx = ball.passXs.get(receiver) * dir;
+    const line = (ball.offsideLine ?? 0) * dir;
+    const ballX = (ball.passBallX ?? 0) * dir;
+    const halfway = (PITCH.length / 2) * dir;
+    // Beyond the second-last defender, ahead of the ball, in the opponents'
+    // half — with a small margin so borderline runs stay onside.
+    return rx > line + 1.2 && rx > ballX && rx > halfway;
+  }
+
+  resolveOffside(receiver) {
+    this.stats[receiver.teamIndex].offsides++;
+    this.pushEvent(`Offside! ${receiver.name} caught beyond the line.`);
+    const ref = this.referee;
+    ref.whistleT = 0.6;
+    ref.mode = 'point';
+    ref.pointT = 1.2;
+    ref.pointDir = attackDirection(1 - receiver.teamIndex);
+    this.raiseFlag(receiver.x, 'offside', 2.6);
+    this.ball.owner = null;
+    this.ball.passFrom = null;
+    this.ball.passXs = null;
+    this.phase = 'restart';
+    this.restartKind = 'freekick';
+    this.phaseT = 0;
+    this.restartHold = 1.6;
+    this.restartTeam = 1 - receiver.teamIndex;
+    this.restartX = clamp(receiver.x, 4, PITCH.length - 4);
+    this.restartY = clamp(receiver.y, 4, PITCH.width - 4);
+    this.placeForRestart();
   }
 
   doShoot(player, power01, aimOffsetY) {
@@ -123,6 +176,8 @@ export class Match {
     const lift = power01 > 0.55 ? (power01 - 0.55) * 14 : 0;
     player.facing = angle;
     kickBall(this.ball, player, angle, power, lift);
+    this.ball.passXs = null;
+    this.ball.passFrom = null;
     this.ball.shotBy = player;
     this.ball.shotPower = power;
     this.ball.shotPlacement = aimOffsetY;
@@ -143,6 +198,8 @@ export class Match {
     }
     // Clean steal: carrier stumbles, tackler takes the ball.
     this.ball.owner = player;
+    this.ball.passXs = null;
+    this.ball.passFrom = null;
     this.ball.lastTouch = player.teamIndex;
     carrier.stamina = clamp(carrier.stamina - 2, 0, 100);
     this.stats[player.teamIndex].tackles++;
@@ -167,6 +224,25 @@ export class Match {
     } else {
       this.pushEvent(commentOnFoul(this, offender, card));
     }
+    // The referee owns the moment: whistle, then either the card held high in
+    // front of the offender or an arm pointing the free kick's way. The
+    // assistant on that side flags the foul in support.
+    const ref = this.referee;
+    ref.whistleT = 0.6;
+    this.raiseFlag(victim.x, 'foul', 2.4);
+    if (card) {
+      ref.mode = 'card';
+      ref.card = card;
+      ref.cardT = 0;
+      ref.cardRaise = 0;
+      ref.offender = offender;
+      this.restartHold = 2.7;
+    } else {
+      ref.mode = 'point';
+      ref.pointT = 1.1;
+      ref.pointDir = attackDirection(victim.teamIndex);
+      this.restartHold = 1.1;
+    }
     this.ball.owner = null;
     this.ball.x = victim.x; this.ball.y = victim.y;
     this.ball.vx = 0; this.ball.vy = 0;
@@ -189,6 +265,14 @@ export class Match {
     this.lastGoalTeam = teamIndex;
     this.momentum = clamp(this.momentum + (teamIndex === 0 ? 0.55 : -0.55), -1, 1);
     this.pushEvent(commentOnGoal(this, scorer));
+    // Goal confirmed: whistle, then the arm points back to the centre circle.
+    const ref = this.referee;
+    ref.mode = 'point';
+    ref.pointT = 1.9;
+    ref.pointDir = ref.x < PITCH.length / 2 ? 1 : -1;
+    ref.whistleT = 0.5;
+    ref.card = null; ref.offender = null; ref.cardRaise = 0;
+    this.raiseFlag(this.ball.x, 'goal', 2.2);
     scorer.celebrateT = 2.4;
     this.crowdMood = 'celebrate';
     this.crowdT = 0;
@@ -243,6 +327,9 @@ export class Match {
     this.subsUsed[teamIndex]++;
     this.stats[teamIndex].subs++;
     this.pushEvent(`Substitution: ${fresh.name} on for ${tired.name}.`);
+    this.fourth.subT = 3.2;
+    this.fourth.boardOn = fresh.number;
+    this.fourth.boardOff = tired.number;
     return true;
   }
 
@@ -252,6 +339,7 @@ export class Match {
     this.phaseT += TICK;
     this.crowdT += TICK;
     this.stepParticles();
+    this.stepOfficials();
     if (this.phase === 'kickoff') {
       if (this.phaseT > 0.9) { this.phase = 'play'; this.crowdMood = 'calm'; }
       this.idleShape();
@@ -267,7 +355,7 @@ export class Match {
     }
     if (this.phase === 'restart') {
       this.idleShape();
-      if (this.phaseT > 1.1) { this.phase = 'play'; }
+      if (this.phaseT > this.restartHold) { this.phase = 'play'; this.restartHold = 1.1; }
       return;
     }
     if (this.phase === 'halftime') {
@@ -297,6 +385,7 @@ export class Match {
   endHalf() {
     if (this.half === 1) {
       this.pushEvent(commentOnHalfTime(this));
+      this.referee.whistleT = 0.9;
       this.phase = 'halftime';
       this.phaseT = 0;
       for (const p of this.players) p.stamina = clamp(p.stamina + 18, 0, 100);
@@ -304,6 +393,8 @@ export class Match {
       this.substitutePlayer(1);
     } else {
       this.pushEvent(commentOnFullTime(this));
+      this.referee.whistleT = 1.4;   // three blasts: full-time
+      this.referee.mode = 'follow';
       this.crowdMood = 'wave';
       this.crowdT = 0;
       if (this.score[0] === this.score[1] && this.tournament) this.startShootout();
@@ -318,6 +409,85 @@ export class Match {
       steerPlayer(p, p.homeX, p.homeY, 0.5, TICK);
     }
     if (this.ball.owner) stepBallPhysics(this.ball, TICK);
+  }
+
+  // ---- officials ---------------------------------------------------------------
+  // Referee, two assistants and the fourth official. Pure functions of match
+  // state: no rng, no contact with players or ball, so results never change.
+  stepOfficials() {
+    const ref = this.referee;
+    if (ref.whistleT > 0) ref.whistleT -= TICK;
+    if (ref.pointT > 0) ref.pointT -= TICK;
+    let tx, ty, pace = 1.08;
+    if (ref.mode === 'card' && ref.offender) {
+      const o = ref.offender;
+      const dx = this.ball.x - o.x, dy = this.ball.y - o.y;
+      const d = Math.hypot(dx, dy) || 1;
+      tx = o.x + (dx / d) * 1.7; ty = o.y + (dy / d) * 1.7;
+      pace = 1.18;
+      if (dist(ref.x, ref.y, tx, ty) < 0.5 || ref.cardT > 0.55) {
+        ref.cardRaise = clamp(ref.cardRaise + TICK / 0.35, 0, 1);
+      }
+      ref.cardT += TICK;
+      if (ref.cardT > 2.3) { ref.card = null; ref.offender = null; ref.cardRaise = 0; ref.mode = 'follow'; }
+    } else if (ref.mode === 'point') {
+      tx = ref.x; ty = ref.y;
+      if (ref.pointT <= 0) ref.mode = 'follow';
+    } else if (ref.mode === 'shootout') {
+      tx = ref.spotX; ty = ref.spotY;
+    } else if (this.phase === 'kickoff') {
+      tx = PITCH.length / 2 - 4; ty = PITCH.width / 2 - 9.5;
+    } else if (this.phase === 'halftime' || this.phase === 'fulltime' || this.phase === 'shootout-end') {
+      tx = PITCH.length / 2; ty = PITCH.width / 2 - 6;
+    } else {
+      // Diagonal system: bottom-left to top-right as play advances, pulled
+      // toward the ball's lane so the referee stays close to the action.
+      const bx = this.ball.x, by = this.ball.y;
+      tx = clamp(14 + (bx / PITCH.length) * 77 + (bx - PITCH.length / 2) * 0.06, 7, 98);
+      ty = clamp(57 - (bx / PITCH.length) * 46 + (by - PITCH.width / 2) * 0.38, 6, 62);
+    }
+    steerPlayer(ref, tx, ty, pace, TICK);
+    if (ref.mode === 'card' && ref.offender) {
+      ref.facing = Math.atan2(ref.offender.y - ref.y, ref.offender.x - ref.x);
+    } else if (ref.mode === 'point') {
+      ref.facing = ref.pointDir > 0 ? 0 : Math.PI;
+    }
+    // Keep clear of the players without ever affecting them.
+    for (const p of this.players) {
+      if (p.sentOff) continue;
+      const d = dist(ref.x, ref.y, p.x, p.y);
+      if (d > 0.001 && d < 0.9) {
+        ref.x += ((ref.x - p.x) / d) * (0.9 - d);
+        ref.y += ((ref.y - p.y) / d) * (0.9 - d);
+      }
+    }
+    ref.x = clamp(ref.x, 1, PITCH.length - 1);
+    ref.y = clamp(ref.y, 1, PITCH.width - 1);
+
+    for (const a of this.assistants) {
+      if (a.flagT > 0) a.flagT -= TICK;
+      const lo = a.side === 0 ? 4 : 54;
+      const hi = a.side === 0 ? 51 : 101;
+      let ax = clamp(this.ball.x, lo, hi);
+      let aPace = 1.02;
+      if (a.flagKind === 'goal' && a.flagT > 0) {
+        ax = a.side === 0 ? 51 : 54;   // sprint to halfway: goal confirmed
+        aPace = 1.25;
+      }
+      steerPlayer(a, ax, a.y, aPace, TICK);
+      a.x = clamp(a.x, lo, hi);
+      a.y = a.side === 0 ? 2.0 : PITCH.width - 2.0;
+      if (a.flagT <= 0) a.flagKind = null;
+    }
+    if (this.fourth.subT > 0) this.fourth.subT -= TICK;
+  }
+
+  raiseFlag(nearX, kind, seconds) {
+    // The assistant whose half holds the incident raises the flag.
+    const a = nearX < PITCH.length / 2 ? this.assistants[0] : this.assistants[1];
+    a.flagT = seconds;
+    a.flagKind = kind;
+    return a;
   }
 
   celebrationStep() {
@@ -411,7 +581,7 @@ export class Match {
       if (p.role === 'GK') {
         const plan = goalkeeperPlan(this, p, diff);
         p.targetX = plan.x; p.targetY = plan.y;
-        p.sprintIntent = false;
+        p.sprintIntent = !!plan.dive;
         if (plan.dive && p.diveT <= 0) { p.diveT = 0.55; p.diveDir = plan.dive.dir; }
         if (hasBall) {
           p.hasBallTicks++;
@@ -441,7 +611,11 @@ export class Match {
           p.thinkCooldown = 10 + this.rng.int(0, 8);
           const action = decideCarrierAction(this, p, diff);
           if (action.type === 'shoot') {
-            const accurate = this.rng.chance(diff.shotAccuracy);
+            // Long shots spray wider: accuracy fades with distance, so the
+            // goals come from worked close-range chances, not pot-shots.
+            const shotDist = dist(p.x, p.y, goalX, PITCH.width / 2);
+            const effAccuracy = clamp(diff.shotAccuracy - Math.max(0, shotDist - 18) * 0.012, 0.15, 0.95);
+            const accurate = this.rng.chance(effAccuracy);
             const corner = this.rng.range(PITCH.goalWidth / 2 - 1.6, PITCH.goalWidth / 2 - 0.4) * (this.rng.chance(0.5) ? 1 : -1);
             const placement = accurate
               ? corner
@@ -507,6 +681,7 @@ export class Match {
         this.restartKind = 'goalkick';
         this.restartTeam = 1 - attackingTeam;
         this.pushEvent('Goal kick.');
+        this.raiseFlag(ball.x, 'goalkick', 1.6);
       } else {
         this.restartKind = 'corner';
         this.restartTeam = attackingTeam;
@@ -514,9 +689,11 @@ export class Match {
         this.restartY = ball.y < PITCH.width / 2 ? 1 : PITCH.width - 1;
         this.stats[attackingTeam].corners++;
         this.pushEvent(`Corner to ${this.teams[attackingTeam].short}.`);
+        this.raiseFlag(this.restartX, 'corner', 2.0);
       }
       this.phase = 'restart';
       this.phaseT = 0;
+      this.restartHold = 1.1;
       this.placeForRestart();
       return;
     }
@@ -527,7 +704,7 @@ export class Match {
       if (p.sentOff) continue;
       const d = dist(p.x, p.y, ball.x, ball.y);
       if (p.role === 'GK' && ball.shotBy && ball.shotBy.teamIndex !== p.teamIndex) {
-        const reach = p.diveT > 0 ? 2.2 : 1.3;
+        const reach = p.diveT > 0 ? 2.6 : 1.6;
         if (d < reach && ball.z < 2.3) {
           const diff = p.teamIndex === this.humanTeam ? TEAMMATE_AI : this.difficulty;
           const saveP = keeperSaveChance(diff, ball.shotPower ?? 16, ball.shotPlacement ?? 0);
@@ -537,23 +714,31 @@ export class Match {
             this.pushEvent(commentOnSave(this, p));
             ball.owner = p;
             ball.shotBy = null;
+            ball.beatenBy = null;
             ball.lastTouch = p.teamIndex;
             p.hasBallTicks = 0;
             this.momentum = clamp(this.momentum + (p.teamIndex === 0 ? 0.2 : -0.2), -1, 1);
             return;
           }
-          ball.shotBy = null; // beaten: let it fly on
+          ball.shotBy = null; // beaten: let it fly on — no second-chance catch
+          ball.beatenBy = p;
         }
         continue;
       }
       if (d < 1.05 && ball.z < 1.6) {
+        if (ball.beatenBy === p) continue;   // already beaten by this shot
         if (speed > 17 && p.role !== 'GK') continue;   // too hot to control
+        // The passer cannot instantly re-collect his own pass: the ball must
+        // travel clear first, or every straight pass fizzles at his feet.
+        if (ball.passFrom === p && dist(ball.x, ball.y, ball.kickX ?? ball.x, ball.kickY ?? ball.y) < 2.2) continue;
+        if (p.role !== 'GK' && this.isOffside(p)) { this.resolveOffside(p); return; }
         ball.owner = p;
         ball.lastTouch = p.teamIndex;
         if (ball.passFrom && ball.passFrom.teamIndex === p.teamIndex && ball.passFrom !== p) {
           this.stats[p.teamIndex].passesCompleted++;
         }
         ball.passFrom = null;
+        ball.passXs = null;
         ball.shotBy = null;
         p.hasBallTicks = 0;
         if (p.teamIndex === this.humanTeam && !this.autoplay) this.controlled = p;
@@ -623,6 +808,14 @@ export class Match {
     s.ballT = 0;
     s.phase = 'aim';
     s.phaseT = 0;
+    // Referee level with the penalty spot, whistle ready for the kick.
+    const ref = this.referee;
+    ref.mode = 'shootout';
+    ref.spotX = s.ballX;
+    ref.spotY = PITCH.width / 2 - 7;
+    ref.x = ref.spotX - dir * 1.5;
+    ref.y = ref.spotY;
+    ref.whistleT = 0.4;
     this.ball.owner = null;
     this.ball.x = s.ballX; this.ball.y = s.ballY;
     this.ball.vx = 0; this.ball.vy = 0; this.ball.z = 0;
@@ -668,6 +861,8 @@ export class Match {
         s.winner = winner;
         this.phase = 'shootout-end';
         this.phaseT = 0;
+        this.referee.whistleT = 1.2;
+        this.referee.mode = 'follow';
         this.crowdMood = 'wave';
         this.crowdT = 0;
         this.pushEvent(`${this.teams[winner].name} win the shootout!`);
@@ -709,7 +904,7 @@ export class Match {
 function freshStats() {
   return {
     shots: 0, shotsOnTarget: 0, saves: 0, fouls: 0, yellows: 0, reds: 0,
-    corners: 0, passes: 0, passesCompleted: 0, tackles: 0, subs: 0, possessionTicks: 0,
+    corners: 0, passes: 0, passesCompleted: 0, tackles: 0, subs: 0, offsides: 0, possessionTicks: 0,
   };
 }
 

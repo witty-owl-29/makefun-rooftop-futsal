@@ -245,7 +245,7 @@ export function drawRooftop(ctx, t) {
   }
 }
 
-export function drawPitch(ctx) {
+export function drawPitch(ctx, t = 0) {
   const { pitchX: px, pitchY: py, pitchW: pw, pitchH: ph } = VIEW;
   // rooftop deck the pitch sits on
   ctx.fillStyle = '#0b1130';
@@ -295,6 +295,40 @@ export function drawPitch(ctx) {
   drawGoal(ctx, 0);
   drawGoal(ctx, 1);
   drawBoards(ctx);
+  drawCornerFlags(ctx, t);
+}
+
+// Corner flags: white pole + bright triangular pennant at every corner,
+// fluttering gently with match time so staged shots stay deterministic.
+function drawCornerFlags(ctx, t) {
+  const { pitchX: px, pitchY: py, pitchW: pw, pitchH: ph } = VIEW;
+  const corners = [
+    [px, py, 1], [px + pw, py, -1], [px + pw, py + ph, -1], [px, py + ph, 1],
+  ];
+  for (const [cx, cy, dir] of corners) {
+    const wave = Math.sin(t * 3.1 + cx * 0.013 + cy * 0.007) * 1.3;
+    ctx.strokeStyle = '#f4f6ff';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 1);
+    ctx.lineTo(cx, cy - 25);
+    ctx.stroke();
+    ctx.fillStyle = '#ff8c1a';
+    ctx.strokeStyle = '#7a3c00';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 25);
+    ctx.lineTo(cx + dir * 15, cy - 21 + wave);
+    ctx.lineTo(cx, cy - 16.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 1, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawGoal(ctx, side) {
@@ -468,6 +502,254 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, sx, sy - 59);
   }
+}
+
+// ---- match officials -----------------------------------------------------------
+// Referee, two assistants and the fourth official: same shaped-figure build as
+// the players but in black with a white chest band, so they read instantly
+// against every league kit. Poses come from sim state (card scene, centre
+// point, whistle, flag signals, substitution board) — all deterministic.
+const OFFICIAL = { shirt: '#14141f', trim: '#ffffff', shorts: '#14141f', ink: '#14141f' };
+
+function drawOfficialBase(ctx, o, label, arms) {
+  const sx = toScreenX(o.x), sy = toScreenY(o.y);
+  const speed = o.speedNow ?? 0;
+  const runSwing = Math.sin((o.runPhase ?? 0) * 3.2) * clamp(speed / 6, 0, 1) * 5;
+  const bob = Math.abs(Math.sin((o.runPhase ?? 0) * 3.2)) * clamp(speed / 6, 0, 1) * 1.6;
+  const lean = Math.cos(o.facing) * 2.6;
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 12, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.translate(lean, -bob);
+  // legs: skin, black socks with a white band, boots
+  ctx.strokeStyle = o.spec.skin;
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-3.5, -13); ctx.lineTo(-3.5 + runSwing, -1);
+  ctx.moveTo(3.5, -13); ctx.lineTo(3.5 - runSwing, -1);
+  ctx.stroke();
+  ctx.strokeStyle = OFFICIAL.shirt;
+  ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  ctx.moveTo(-3.5 + runSwing * 0.55, -7); ctx.lineTo(-3.5 + runSwing, -1.5);
+  ctx.moveTo(3.5 - runSwing * 0.55, -7); ctx.lineTo(3.5 - runSwing, -1.5);
+  ctx.stroke();
+  ctx.strokeStyle = OFFICIAL.trim;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-3.5 + runSwing * 0.62, -6); ctx.lineTo(-3.5 + runSwing * 0.8, -4);
+  ctx.moveTo(3.5 - runSwing * 0.62, -6); ctx.lineTo(3.5 - runSwing * 0.8, -4);
+  ctx.stroke();
+  ctx.fillStyle = '#0a0a10';
+  ctx.beginPath(); ctx.arc(-3.5 + runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(3.5 - runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
+  // shorts
+  ctx.fillStyle = OFFICIAL.shorts;
+  roundRect(ctx, -7.5, -21, 15, 9, 2);
+  ctx.fill();
+  ctx.fillStyle = OFFICIAL.trim;
+  ctx.fillRect(-7.5, -13.6, 15, 1.6);
+  // arms (pose drawn by the caller, shoulders at ±7,-30)
+  arms(ctx, runSwing, lean);
+  // torso: black shirt, white chest band with the official's label
+  ctx.fillStyle = OFFICIAL.shirt;
+  roundRect(ctx, -9, -35, 18, 16, 3.5);
+  ctx.fill();
+  ctx.fillStyle = OFFICIAL.trim;
+  ctx.fillRect(-9, -32.5, 18, 5.5);
+  ctx.fillRect(-9, -20.5, 18, 1.4);
+  ctx.fillStyle = OFFICIAL.ink;
+  ctx.font = '900 7.5px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 0, -29.7);
+  // head + hair
+  ctx.fillStyle = o.spec.skin;
+  ctx.beginPath();
+  ctx.arc(lean * 0.5, -40, 5.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = o.spec.hair;
+  ctx.beginPath();
+  ctx.arc(lean * 0.5, -41.5, 5.6, Math.PI * 1.02, Math.PI * 1.98);
+  ctx.fill();
+  ctx.restore();
+  return { sx, sy, lean };
+}
+
+function officialTag(ctx, sx, sy, text, shiftX = 0) {
+  ctx.font = '900 8px "Segoe UI", Arial, sans-serif';
+  const w = ctx.measureText(text).width + 9;
+  ctx.fillStyle = 'rgba(5,10,30,0.88)';
+  roundRect(ctx, sx - w / 2 + shiftX, sy - 60, w, 11.5, 4);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, sx + shiftX, sy - 54);
+}
+
+function armTo(ctx, fromX, fromY, toX, toY) {
+  ctx.strokeStyle = OFFICIAL.shirt;
+  ctx.lineWidth = 3.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(fromX, fromY);
+  ctx.lineTo(toX, toY);
+  ctx.stroke();
+}
+
+export function drawRefereeFigure(ctx, ref) {
+  const raise = ref.cardRaise ?? 0;
+  const { sx, sy } = drawOfficialBase(ctx, ref, 'REF', (c, runSwing, lean) => {
+    // left arm: whistle to the lips, otherwise running swing
+    if (ref.whistleT > 0) {
+      armTo(c, -7, -30, lean * 0.5 - 2.5, -38.5);
+    } else {
+      armTo(c, -7, -30, -10, -21 - runSwing * 0.5);
+    }
+    // right arm: card held high, centre point, or running swing
+    if (ref.card && raise > 0) {
+      const hx = 10 + (13.5 - 10) * raise;
+      const hy = (-21 + runSwing * 0.5) + (-47 - (-21 + runSwing * 0.5)) * raise;
+      armTo(c, 7, -30, hx, hy);
+      // card with a soft glow so it reads at contact-sheet size
+      const glowA = 0.22 + 0.13 * Math.sin(ref.cardT * 7);
+      const glow = c.createRadialGradient(hx + 2, hy - 8, 2, hx + 2, hy - 8, 17);
+      glow.addColorStop(0, `rgba(255,230,120,${glowA})`);
+      glow.addColorStop(1, 'rgba(255,230,120,0)');
+      c.fillStyle = glow;
+      c.beginPath(); c.arc(hx + 2, hy - 8, 17, 0, Math.PI * 2); c.fill();
+      c.save();
+      c.translate(hx + 2, hy - 8);
+      c.rotate(-0.07);
+      c.fillStyle = ref.card === 'red' ? '#ff2e4d' : '#ffd60a';
+      c.strokeStyle = '#10142e';
+      c.lineWidth = 1.6;
+      roundRect(c, -5.5, -8, 11, 15, 1.6);
+      c.fill();
+      c.stroke();
+      c.restore();
+    } else if (ref.mode === 'point' && ref.pointT > 0) {
+      armTo(c, 7, -30, ref.pointDir * 18, -31.5);
+    } else {
+      armTo(c, 7, -30, 10, -21 + runSwing * 0.5);
+    }
+  });
+  // whistle + sound arcs while the whistle blows
+  if (ref.whistleT > 0) {
+    const mx = sx + Math.cos(ref.facing) * 1.3, my = sy - 39;
+    ctx.fillStyle = '#0a0a10';
+    ctx.fillRect(mx - 1, my - 1.2, 4.5, 2.6);
+    const phase = clamp((0.65 - ref.whistleT) / 0.65, 0, 1);
+    for (let k = 0; k < 2; k++) {
+      const r = 7 + phase * 15 + k * 6;
+      ctx.strokeStyle = `rgba(255,255,255,${(1 - phase) * (0.85 - k * 0.3)})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(mx, my, r, -1.15, -0.25);
+      ctx.stroke();
+    }
+  }
+  officialTag(ctx, sx, sy, 'REF', ref.card && raise > 0.5 ? -8 : 0);
+}
+
+function drawFlag(ctx, hx, hy, angle) {
+  // checkered linesman's flag on a short pole, cloth at the pole's end
+  const px = hx + Math.cos(angle) * 15, py = hy + Math.sin(angle) * 15;
+  ctx.strokeStyle = '#f4f6ff';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(hx, hy);
+  ctx.lineTo(px, py);
+  ctx.stroke();
+  const cw = 6, ch = 4.5;
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const vx = -uy, vy = ux;
+  const cell = (i, j, colour) => {
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    const x0 = px + ux * i * cw + vx * j * ch, y0 = py + uy * i * cw + vy * j * ch;
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + ux * cw, y0 + uy * cw);
+    ctx.lineTo(x0 + ux * cw + vx * ch, y0 + uy * cw + vy * ch);
+    ctx.lineTo(x0 + vx * ch, y0 + vy * ch);
+    ctx.closePath();
+    ctx.fill();
+  };
+  cell(0, 0, '#ffd60a'); cell(1, 0, '#ff2e4d');
+  cell(0, 1, '#ff2e4d'); cell(1, 1, '#ffd60a');
+  ctx.strokeStyle = 'rgba(10,10,20,0.6)';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(px - 0.5, py - 0.5, 1, 1);
+}
+
+export function drawAssistantFigure(ctx, a) {
+  const up = a.flagT > 0 && (a.flagKind === 'offside' || a.flagKind === 'foul');
+  const { sx, sy } = drawOfficialBase(ctx, a, 'AR', (c, runSwing) => {
+    armTo(c, -7, -30, -10, -21 - runSwing * 0.5);
+    let hx, hy, angle;
+    if (up) {
+      const wiggle = a.flagKind === 'foul' ? Math.sin(a.flagT * 16) * 1.6 : 0;
+      hx = 12.5 + wiggle; hy = -46; angle = -Math.PI / 2;
+    } else if (a.flagT > 0 && a.flagKind === 'corner') {
+      hx = 14; hy = -42; angle = -Math.PI / 4;
+    } else if (a.flagT > 0 && a.flagKind === 'goalkick') {
+      const dirx = Math.cos(a.facing) >= 0 ? 1 : -1;
+      hx = dirx * 16; hy = -30; angle = dirx > 0 ? 0 : Math.PI;
+    } else if (a.flagT > 0 && a.flagKind === 'goal') {
+      hx = 9; hy = -16; angle = Math.PI * 0.62;   // flag trailing on the sprint
+    } else {
+      hx = 10; hy = -19 + runSwing * 0.4; angle = Math.PI * 0.55;
+    }
+    armTo(c, 7, -30, hx, hy);
+    drawFlag(c, hx, hy, angle);
+  });
+  officialTag(ctx, sx, sy, 'AR', up ? -15 : 0);
+}
+
+export function drawFourthFigure(ctx, f) {
+  const { sx, sy } = drawOfficialBase(ctx, f, '4TH', (c) => {
+    if (f.subT > 0) {
+      armTo(c, -7, -30, -11, -46);
+      armTo(c, 7, -30, 11, -46);
+      // substitution board held high: green number on, red number off
+      c.fillStyle = '#0a0f2c';
+      roundRect(c, -17, -66, 34, 19, 2.5);
+      c.fill();
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 1.6;
+      c.stroke();
+      c.fillStyle = '#2ee6a8';
+      c.fillRect(-15.5, -64.5, 15.5, 16);
+      c.fillStyle = '#ff5964';
+      c.fillRect(0, -64.5, 15.5, 16);
+      c.font = '900 12px "Segoe UI", Arial, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#06281a';
+      c.fillText(String(f.boardOn), -7.7, -56.3);
+      c.fillStyle = '#2b060c';
+      c.fillText(String(f.boardOff), 7.7, -56.3);
+    } else {
+      armTo(c, -7, -30, -10, -20);
+      armTo(c, 7, -30, 11, -18);
+      c.fillStyle = '#0a0f2c';
+      roundRect(c, 9, -20, 15, 10, 2);
+      c.fill();
+      c.strokeStyle = '#5a6ea8';
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+  });
+  officialTag(ctx, sx, sy, '4TH', 0);
 }
 
 export function drawBall(ctx, ball) {
