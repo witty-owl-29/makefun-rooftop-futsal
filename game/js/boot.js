@@ -103,7 +103,9 @@ function drawMatch() {
     drawCrowdBanner(ctx, m.phase === 'fulltime' || m.phase === 'shootout-end' ? 'NEON LEAGUE CHAMPIONS' : 'NEON LEAGUE · ROOFTOP FINAL');
   }
   drawPitch(ctx, m.tickCount * TICK);
-  if (m.passAim && m.ball.owner === m.controlled && (m.phase === 'play' || m.phase === 'restart')) {
+  // the aim arrow shows while the controlled player holds the ball, and stays
+  // up for the delivery he has just struck (a cross still in flight)
+  if (m.passAim && m.controlled && (m.ball.owner === m.controlled || m.ball.shotBy === m.controlled) && (m.phase === 'play' || m.phase === 'restart')) {
     drawPassArrow(ctx, m.controlled, m.passAim);
   }
   // Players and officials share one depth-sorted pass so figures overlap
@@ -156,71 +158,115 @@ function stageCover() {
   startMatch('NEON', 'FLOD', seed);
   const m = state.match;
   m.half = 2;
-  m.clockSec = 45;                // shows 67:30
+  m.clockSec = 58;                // shows 74:00
   m.score = [2, 1];
-  m.momentum = 0.35;
+  m.momentum = 0.22;
   const byNum = (team, n) => m.players.find((p) => p.teamIndex === team && p.number === n);
-  const carrier = byNum(0, 9);    // Marlowe, standing over the free kick
-  const winger = byNum(0, 7);     // Park, the restart's target
-  const playmaker = byNum(0, 10); // Osei
-  const offender = byNum(1, 6);   // Varga, just shown the yellow card
-  const wall1 = byNum(1, 5);      // Adeyemi, in the wall
-  const wall2 = byNum(1, 8);      // Novak, in the wall
+  const taker = byNum(1, 8);      // Novak, has just whipped the cross in
+  const farPost = byNum(1, 9);    // Kato, attacking the far post
+  const nearPost = byNum(1, 11);  // Sorin, near-post run
+  const edge = byNum(1, 6);       // Varga, lurking at the edge of the box
+  const offender = byNum(0, 4);   // Kade, just shown the yellow card
+  const wall1 = byNum(0, 2);      // Ito, jumping in the wall
+  const wall2 = byNum(0, 8);      // L. Brandt, jumping in the wall
+  const marker = byNum(0, 10);    // Osei, tracking Kato at the far post
+  const keeper = byNum(0, 1);     // Voss, coming to claim the cross
   // settle run phases with a few live ticks, then hard-stage every position
   m.phase = 'play';
-  for (let i = 0; i < 6; i++) m.step({ mx: 1, my: -0.35, sprint: true });
-  carrier.x = 72; carrier.y = 30; carrier.facing = 0; carrier.speedNow = 0;
-  winger.x = 83; winger.y = 20; winger.facing = -0.4;
-  playmaker.x = 64; playmaker.y = 40;
-  offender.x = 76.5; offender.y = 36.8; offender.speedNow = 0;
-  wall1.x = 81.0; wall1.y = 28.4; wall1.facing = Math.PI; wall1.speedNow = 0;
-  wall2.x = 81.5; wall2.y = 34.4; wall2.facing = Math.PI; wall2.speedNow = 0;
-  const keeper = byNum(1, 1);
-  keeper.x = 101.5; keeper.y = 32;
-  offender.facing = Math.atan2(34.2 - offender.y, 75.2 - offender.x);
-  m.ball.owner = carrier;
-  m.ball.x = carrier.x + 0.62; m.ball.y = carrier.y; m.ball.z = 0;
+  for (let i = 0; i < 6; i++) m.step({ mx: -1, my: 0.3, sprint: true });
+  const face = (p, tx, ty) => { p.facing = Math.atan2(ty - p.y, tx - p.x); };
+  // the cross is already in flight: taker in follow-through, wall in the air,
+  // keeper diving out to meet it, runners converging on both posts
+  taker.x = 31.6; taker.y = 55.2; taker.speedNow = 3.4; taker.runPhase = 0.9;
+  face(taker, 5.8, 26);
+  farPost.x = 5.8; farPost.y = 26; farPost.speedNow = 3.0; farPost.runPhase = 1.2;
+  face(farPost, 13.5, 38.5);
+  nearPost.x = 11; nearPost.y = 45; nearPost.speedNow = 3.2; nearPost.runPhase = 2.1;
+  face(nearPost, 13.5, 38.5);
+  edge.x = 25; edge.y = 33; edge.speedNow = 2.2; edge.runPhase = 0.5;
+  face(edge, 13.5, 38.5);
+  wall1.x = 21.0; wall1.y = 51; wall1.speedNow = 0; wall1.runPhase = 0; wall1.jumpT = 0.5;
+  face(wall1, 13.5, 38.5);
+  wall2.x = 23.2; wall2.y = 44.8; wall2.speedNow = 0; wall2.runPhase = 0; wall2.jumpT = 0.46;
+  face(wall2, 13.5, 38.5);
+  marker.x = 9.5; marker.y = 31.5; marker.speedNow = 2.4; marker.runPhase = 0.7;
+  face(marker, 13.5, 38.5);
+  // keeper up early to claim it: arms high, off the ground, under the ball
+  keeper.x = 5.5; keeper.y = 34; keeper.diveT = 0; keeper.celebrateT = 1.5; keeper.jumpT = 0.6;
+  face(keeper, 13.5, 38.5);
+  offender.x = 26.5; offender.y = 39.5; offender.speedNow = 0;
+  face(offender, 33.5, 42.5);
+  const cover = byNum(0, 7);      // Park, covering the edge of the box
+  cover.x = 17; cover.y = 22; cover.speedNow = 1.8; cover.runPhase = 1.9;
+  face(cover, 13.5, 38.5);
+  const anchor = byNum(0, 9);     // Marlowe, holding the centre
+  anchor.x = 47; anchor.y = 37; anchor.speedNow = 1.2; anchor.runPhase = 0.3;
+  face(anchor, 13.5, 38.5);
+  const holder = byNum(1, 5);     // Adeyemi, holding midfield
+  holder.x = 54; holder.y = 28; holder.speedNow = 1.0; holder.runPhase = 1.6;
+  face(holder, 13.5, 38.5);
+  const wide = byNum(1, 3);       // Lind, wide on the far side
+  wide.x = 60; wide.y = 15; wide.speedNow = 1.4; wide.runPhase = 0.8;
+  face(wide, 13.5, 38.5);
+  byNum(1, 1).x = 101.5; byNum(1, 1).y = 34; byNum(1, 1).facing = Math.PI;
+  taker.stamina = 71; farPost.stamina = 74; wall1.stamina = 52; wall2.stamina = 47;
+  offender.stamina = 58; marker.stamina = 66; cover.stamina = 78; anchor.stamina = 69;
+  // ball mid-flight, curling over the wall toward the far post; the trail
+  // traces the bezier it has flown from the taker's boot
+  m.ball.owner = null;
+  m.ball.shotBy = taker;
+  m.ball.x = 13.5; m.ball.y = 38.5; m.ball.z = 1.66; m.ball.spin = 0.7;
+  m.ball.lastTouch = 1;
   m.ball.trail = [];
-  m.ball.lastTouch = 0;
-  m.controlled = carrier;
-  carrier.stamina = 62; winger.stamina = 84; wall1.stamina = 48; offender.stamina = 55;
-  byNum(0, 8).stamina = 38;
-  // the card moment: referee between offender and ball, yellow held high;
-  // near assistant flags the foul, far assistant tracks from the far line
+  for (let i = 0; i <= 26; i++) {
+    const t = i / 26;
+    const bx = (1 - t) * (1 - t) * 30.2 + 2 * (1 - t) * t * 20 + t * t * 13.5;
+    const by = (1 - t) * (1 - t) * 53.4 + 2 * (1 - t) * t * 41 + t * t * 38.5;
+    m.ball.trail.push({ x: bx, y: by, z: Math.sin(t * Math.PI * 0.7) * 2.05 });
+  }
+  m.controlled = taker;
+  m.passAim = { x: farPost.x, y: farPost.y, player: farPost };
+  // the card is still in the air as the cross comes in: referee facing the
+  // offender with the yellow held high, near assistant flagging the foul,
+  // far assistant sprinting the offside line on the far touchline
   const ref = m.referee;
-  ref.x = 75.2; ref.y = 34.2; ref.vx = 0; ref.vy = 0; ref.speedNow = 0; ref.runPhase = 0.4;
+  ref.x = 33.5; ref.y = 42.5; ref.vx = 0; ref.vy = 0; ref.speedNow = 0.5; ref.runPhase = 0.4;
   ref.mode = 'card'; ref.card = 'yellow'; ref.cardT = 0.9; ref.cardRaise = 1;
   ref.offender = offender; ref.whistleT = 0;
-  ref.facing = Math.atan2(offender.y - ref.y, offender.x - ref.x);
+  face(ref, offender.x, offender.y);
   const nearAR = m.assistants[1];
-  nearAR.x = 75.5; nearAR.y = 66.0; nearAR.speedNow = 0; nearAR.runPhase = 0.2;
+  nearAR.x = 30; nearAR.y = 66.0; nearAR.speedNow = 0; nearAR.runPhase = 0.2;
   nearAR.flagT = 1.7; nearAR.flagKind = 'foul'; nearAR.facing = Math.PI;
   const farAR = m.assistants[0];
-  farAR.x = 30; farAR.y = 2.0; farAR.speedNow = 2.2; farAR.runPhase = 1.1;
+  farAR.x = 13; farAR.y = 2.0; farAR.speedNow = 3.4; farAR.runPhase = 1.4;
   farAR.flagT = 0; farAR.flagKind = null; farAR.facing = 0;
   m.fourth.subT = 0;
   m.phase = 'restart';
   m.restartKind = 'freekick';
-  m.restartTeam = 0;
-  m.restartX = carrier.x; m.restartY = carrier.y;
+  m.restartTeam = 1;
+  m.restartX = 30; m.restartY = 54;
   m.restartHold = 2.7;
   m.phaseT = 0.9;
-  m.events = [
-    { minute: "67'", text: 'Yellow card for C. Varga after that late challenge.' },
-    { minute: "61'", text: 'GOAL! S. Park finds the corner — the rooftop erupts!' },
-    { minute: "58'", text: 'Save by E. Brandt! Strong wrists at the near post.' },
+  m.scorers = [
+    { name: 'S. Park', teamIndex: 0, minute: 23 },
+    { name: 'B. Kato', teamIndex: 1, minute: 41 },
+    { name: 'J. Marlowe', teamIndex: 0, minute: 68 },
   ];
-  m.stats[1].yellows = 1;
-  m.stats[1].fouls = 8; m.stats[0].fouls = 6;
+  m.events = [
+    { minute: "74'", text: 'Yellow card for M. Kade after that late challenge.' },
+    { minute: "71'", text: 'Save by E. Brandt! Strong wrists at the near post.' },
+    { minute: "68'", text: 'GOAL! J. Marlowe buries it for NEON!' },
+  ];
+  m.stats[0].yellows = 1;
+  m.stats[0].fouls = 9; m.stats[1].fouls = 7;
   // depth proof for the broadcast bug's stats strip: a real second-half ledger
-  m.stats[0].possessionTicks = 5400; m.stats[1].possessionTicks = 4600;
-  m.stats[0].passes = 214; m.stats[0].passesCompleted = 186;
-  m.stats[1].passes = 198; m.stats[1].passesCompleted = 161;
-  m.stats[0].shots = 9; m.stats[0].shotsOnTarget = 5;
-  m.stats[1].shots = 7; m.stats[1].shotsOnTarget = 3;
-  m.passAim = { x: winger.x, y: winger.y, player: winger };
+  m.stats[0].possessionTicks = 5200; m.stats[1].possessionTicks = 4800;
+  m.stats[0].passes = 231; m.stats[0].passesCompleted = 198;
+  m.stats[1].passes = 205; m.stats[1].passesCompleted = 169;
+  m.stats[0].shots = 10; m.stats[0].shotsOnTarget = 5;
+  m.stats[1].shots = 8; m.stats[1].shotsOnTarget = 3;
   m.crowdMood = 'tense';
-  m.crowdT = 1.2;
+  m.crowdT = 2.3;
 }
 
 function stageDifficulty() {

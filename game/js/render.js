@@ -408,7 +408,9 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   const lean = Math.cos(p.facing) * 2.6;
   const runSwing = Math.sin(p.runPhase * 3.2) * clamp(p.speedNow / 6, 0, 1) * 5;
   const bob = Math.abs(Math.sin(p.runPhase * 3.2)) * clamp(p.speedNow / 6, 0, 1) * 1.6;
-  ctx.translate(lean, -bob);
+  // a wall jumping to block a free kick: the figure lifts off its shadow
+  const jump = p.jumpT > 0 ? Math.sin(clamp(p.jumpT, 0, 1) * Math.PI) * 14 : 0;
+  ctx.translate(lean, -bob - jump);
   // legs: skin, then kit-trim socks over the lower leg, then boots
   ctx.strokeStyle = p.spec.skin;
   ctx.lineWidth = 3.4;
@@ -482,25 +484,25 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   ctx.arc(lean * 0.5, -41.5, 5.6, Math.PI * 1.02, Math.PI * 1.98);
   ctx.fill();
   ctx.restore();
-  // stamina bar + name tag (unrotated, above the figure)
+  // stamina bar + name tag (unrotated, above the figure, lifted with a jump)
   const barW = 22;
   if (!opts.hideStamina) {
     ctx.fillStyle = 'rgba(5,10,30,0.75)';
-    ctx.fillRect(sx - barW / 2, sy - 52, barW, 4);
+    ctx.fillRect(sx - barW / 2, sy - 52 - jump, barW, 4);
     ctx.fillStyle = p.stamina > 55 ? '#2ee6a8' : p.stamina > 28 ? '#ffd60a' : '#ff5964';
-    ctx.fillRect(sx - barW / 2 + 0.5, sy - 51.5, (barW - 1) * (p.stamina / 100), 3);
+    ctx.fillRect(sx - barW / 2 + 0.5, sy - 51.5 - jump, (barW - 1) * (p.stamina / 100), 3);
   }
   if (opts.controlled || opts.hasBall) {
     const label = `${p.number} ${p.name.toUpperCase()}`;
     ctx.font = '800 10px "Segoe UI", Arial, sans-serif';
     const w = ctx.measureText(label).width + 10;
     ctx.fillStyle = 'rgba(5,10,30,0.85)';
-    roundRect(ctx, sx - w / 2, sy - 66, w, 13, 4);
+    roundRect(ctx, sx - w / 2, sy - 66 - jump, w, 13, 4);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, sx, sy - 59);
+    ctx.fillText(label, sx, sy - 59 - jump);
   }
 }
 
@@ -510,6 +512,9 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
 // against every league kit. Poses come from sim state (card scene, centre
 // point, whistle, flag signals, substitution board) — all deterministic.
 const OFFICIAL = { shirt: '#14141f', trim: '#ffffff', shorts: '#14141f', ink: '#14141f' };
+// Officials draw a touch larger than the players so the REF/AR chest labels,
+// the raised card and the flag cloth stay readable at contact-sheet width.
+const OFFICIAL_SCALE = 1.24;
 
 function drawOfficialBase(ctx, o, label, arms) {
   const sx = toScreenX(o.x), sy = toScreenY(o.y);
@@ -519,6 +524,7 @@ function drawOfficialBase(ctx, o, label, arms) {
   const lean = Math.cos(o.facing) * 2.6;
   ctx.save();
   ctx.translate(sx, sy);
+  ctx.scale(OFFICIAL_SCALE, OFFICIAL_SCALE);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
   ctx.ellipse(0, 2, 12, 4.5, 0, 0, Math.PI * 2);
@@ -581,10 +587,11 @@ function drawOfficialBase(ctx, o, label, arms) {
 }
 
 function officialTag(ctx, sx, sy, text, shiftX = 0) {
-  ctx.font = '900 8px "Segoe UI", Arial, sans-serif';
-  const w = ctx.measureText(text).width + 9;
+  ctx.font = '900 9.5px "Segoe UI", Arial, sans-serif';
+  const w = ctx.measureText(text).width + 10;
+  const top = sy - 60 * OFFICIAL_SCALE - 3;
   ctx.fillStyle = 'rgba(5,10,30,0.88)';
-  roundRect(ctx, sx - w / 2 + shiftX, sy - 60, w, 11.5, 4);
+  roundRect(ctx, sx - w / 2 + shiftX, top, w, 13, 4);
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.75)';
   ctx.lineWidth = 1;
@@ -592,7 +599,7 @@ function officialTag(ctx, sx, sy, text, shiftX = 0) {
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, sx + shiftX, sy - 54);
+  ctx.fillText(text, sx + shiftX, top + 6.5);
 }
 
 function armTo(ctx, fromX, fromY, toX, toY) {
@@ -644,7 +651,7 @@ export function drawRefereeFigure(ctx, ref) {
   });
   // whistle + sound arcs while the whistle blows
   if (ref.whistleT > 0) {
-    const mx = sx + Math.cos(ref.facing) * 1.3, my = sy - 39;
+    const mx = sx + Math.cos(ref.facing) * 1.3, my = sy - 39 * OFFICIAL_SCALE;
     ctx.fillStyle = '#0a0a10';
     ctx.fillRect(mx - 1, my - 1.2, 4.5, 2.6);
     const phase = clamp((0.65 - ref.whistleT) / 0.65, 0, 1);
@@ -657,7 +664,7 @@ export function drawRefereeFigure(ctx, ref) {
       ctx.stroke();
     }
   }
-  officialTag(ctx, sx, sy, 'REF', ref.card && raise > 0.5 ? -8 : 0);
+  officialTag(ctx, sx, sy, 'REF', ref.card && raise > 0.5 ? -11 : 0);
 }
 
 function drawFlag(ctx, hx, hy, angle) {
@@ -712,7 +719,7 @@ export function drawAssistantFigure(ctx, a) {
     armTo(c, 7, -30, hx, hy);
     drawFlag(c, hx, hy, angle);
   });
-  officialTag(ctx, sx, sy, 'AR', up ? -15 : 0);
+  officialTag(ctx, sx, sy, 'AR', up ? -19 : 0);
 }
 
 export function drawFourthFigure(ctx, f) {
@@ -760,8 +767,8 @@ export function drawBall(ctx, ball) {
     for (let i = 1; i < pts.length; i++) {
       const a = i / pts.length;
       const p0 = pts[i - 1], p1 = pts[i];
-      ctx.strokeStyle = `rgba(140,230,255,${a * 0.55})`;
-      ctx.lineWidth = 1 + a * 4.5;
+      ctx.strokeStyle = `rgba(140,230,255,${a * 0.8})`;
+      ctx.lineWidth = 1.2 + a * 5.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(toScreenX(p0.x), toScreenY(p0.y) - p0.z * 9);
@@ -771,7 +778,7 @@ export function drawBall(ctx, ball) {
     for (let i = 0; i < pts.length; i++) {
       const tp = pts[i];
       const a = (i + 1) / pts.length;
-      ctx.fillStyle = `rgba(255,255,255,${a * 0.3})`;
+      ctx.fillStyle = `rgba(255,255,255,${a * 0.45})`;
       ctx.beginPath();
       ctx.arc(toScreenX(tp.x), toScreenY(tp.y) - tp.z * 9, 1.6 + a * 3.4, 0, Math.PI * 2);
       ctx.fill();
