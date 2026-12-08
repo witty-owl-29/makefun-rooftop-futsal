@@ -104,9 +104,9 @@ function drawSpectator(ctx, s, mood, t) {
 }
 
 export function drawCrowd(ctx, crowd, mood, t) {
-  // stand terraces
+  // stand terraces (far stand starts below the skyline band so towers show)
   ctx.fillStyle = '#131a38';
-  ctx.fillRect(0, 12, VIEW.width, 66);
+  ctx.fillRect(0, 26, VIEW.width, 52);
   ctx.fillRect(0, 528, VIEW.width, 72);
   ctx.fillStyle = '#1b2450';
   ctx.fillRect(0, 44, VIEW.width, 3);
@@ -130,46 +130,140 @@ export function drawCrowdBanner(ctx, text) {
   ctx.fillText(text, VIEW.width / 2, y + 18);
 }
 
-// ---- pitch -------------------------------------------------------------------
+// ---- rooftop backdrop ----------------------------------------------------------
+// Neon skyline over the far stand: towers with lit windows and glowing signs,
+// a moon, floodlight pylons with light cones, and the rooftop parapet the
+// pitch sits on. Drawn first, so stands and pitch layer over it.
+const SKYLINE = [
+  // x, width, height, neon sign colour, sign text
+  [8, 52, 58, '#22c1f3', 'SKY'],
+  [66, 38, 40, null, null],
+  [110, 64, 72, '#ff2e88', 'NEON'],
+  [182, 44, 48, null, null],
+  [232, 58, 64, '#ffd60a', 'HOTEL'],
+  [296, 40, 38, null, null],
+  [344, 70, 78, '#2ee6a8', '24H'],
+  [420, 46, 52, null, null],
+  [472, 60, 68, '#ff2e88', 'CLUB'],
+  [538, 42, 44, null, null],
+  [586, 66, 74, '#22c1f3', 'ROOF'],
+  [658, 48, 50, null, null],
+  [712, 62, 70, '#ffd60a', 'BAR'],
+  [780, 44, 42, null, null],
+  [830, 68, 76, '#ff2e88', 'NEON'],
+  [904, 46, 54, null, null],
+  [956, 58, 66, '#2ee6a8', 'GYM'],
+  [1020, 42, 46, null, null],
+  [1068, 64, 72, '#22c1f3', 'SKY'],
+  [1138, 50, 56, '#ffd60a', '24H'],
+  [1194, 56, 62, null, null],
+];
+
 export function drawRooftop(ctx, t) {
-  ctx.fillStyle = '#070b1d';
+  // night sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, 96);
+  sky.addColorStop(0, '#05081c');
+  sky.addColorStop(0.6, '#0a1132');
+  sky.addColorStop(1, '#131c48');
+  ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  // skyline behind the far stand
-  ctx.fillStyle = '#0d1430';
-  const towers = [[40, 26, 60], [150, 18, 44], [260, 30, 70], [420, 14, 52], [560, 24, 64], [720, 16, 48], [860, 28, 72], [1010, 20, 56], [1140, 26, 62]];
-  for (const [x, h, w] of towers) ctx.fillRect(x, 78 - h, w, h);
-  ctx.fillStyle = '#ffd60a';
-  for (let i = 0; i < 46; i++) {
-    const wx = 50 + ((i * 173) % 1180);
-    const wy = 62 - ((i * 37) % 16);
-    ctx.globalAlpha = 0.5 + 0.5 * Math.abs(Math.sin(t * 0.7 + i));
-    ctx.fillRect(wx, wy, 3, 3);
-  }
-  ctx.globalAlpha = 1;
-  // floodlight pylons
-  for (const fx of [VIEW.pitchX - 26, VIEW.pitchX + VIEW.pitchW + 26]) {
+  // moon + halo
+  const moon = ctx.createRadialGradient(1218, 18, 2, 1218, 18, 46);
+  moon.addColorStop(0, 'rgba(240,246,255,0.5)');
+  moon.addColorStop(1, 'rgba(240,246,255,0)');
+  ctx.fillStyle = moon;
+  ctx.beginPath(); ctx.arc(1218, 18, 46, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#eef3ff';
+  ctx.beginPath(); ctx.arc(1218, 18, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#0a1132';
+  ctx.beginPath(); ctx.arc(1223, 15, 8.5, 0, Math.PI * 2); ctx.fill();
+  // skyline towers (baseline behind the far stand, tops clear of it)
+  const baseY = 84;
+  SKYLINE.forEach(([x, w, h, neon, sign], ti) => {
+    const top = baseY - h;
+    ctx.fillStyle = ti % 2 ? '#0c1330' : '#0e1738';
+    ctx.fillRect(x, top, w, h);
+    ctx.fillStyle = '#16215c';
+    ctx.fillRect(x, top, w, 3);
+    // lit windows: deterministic pattern per tower
+    for (let wy = top + 7; wy < baseY - 4; wy += 7) {
+      for (let wx = x + 4; wx < x + w - 4; wx += 7) {
+        const lit = ((wx * 31 + wy * 17 + ti * 13) % 10) < 5;
+        if (!lit) continue;
+        const warm = ((wx + wy + ti) % 3) !== 0;
+        ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(t * 0.6 + wx * 0.11 + wy * 0.07));
+        ctx.fillStyle = warm ? '#ffd60a' : '#9fdcff';
+        ctx.fillRect(wx, wy, 3, 4);
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (neon) {
+      const glow = ctx.createRadialGradient(x + w / 2, top + 9, 2, x + w / 2, top + 9, w * 0.85);
+      glow.addColorStop(0, neon + '55');
+      glow.addColorStop(1, neon + '00');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - w * 0.4, top - 6, w * 1.8, 30);
+      ctx.fillStyle = neon;
+      ctx.font = '900 10px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sign, x + w / 2, top + 9);
+      ctx.fillRect(x + 3, top + 15, w - 6, 1.6);
+    }
+  });
+  // rooftop parapet + edge lights under the far stand
+  ctx.fillStyle = '#1a2450';
+  ctx.fillRect(0, 78, VIEW.width, 6);
+  ctx.fillStyle = '#ff2e88';
+  for (let x = 16; x < VIEW.width; x += 64) ctx.fillRect(x, 80.5, 22, 2);
+  // floodlight pylons with light cones washing the pitch corners
+  for (const fx of [VIEW.pitchX - 30, VIEW.pitchX + VIEW.pitchW + 30]) {
     ctx.strokeStyle = '#3a4670';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(fx, 96); ctx.lineTo(fx, 40);
+    ctx.moveTo(fx, 96); ctx.lineTo(fx, 34);
     ctx.stroke();
-    const grad = ctx.createRadialGradient(fx, 36, 2, fx, 36, 90);
-    grad.addColorStop(0, 'rgba(255,244,190,0.85)');
+    const cone = ctx.createLinearGradient(fx, 34, fx + (fx < VIEW.width / 2 ? 190 : -190), 210);
+    cone.addColorStop(0, 'rgba(255,244,190,0.20)');
+    cone.addColorStop(1, 'rgba(255,244,190,0)');
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(fx, 34);
+    ctx.lineTo(fx + (fx < VIEW.width / 2 ? 210 : -210), 230);
+    ctx.lineTo(fx + (fx < VIEW.width / 2 ? 60 : -60), 230);
+    ctx.closePath();
+    ctx.fill();
+    const grad = ctx.createRadialGradient(fx, 32, 2, fx, 32, 95);
+    grad.addColorStop(0, 'rgba(255,244,190,0.9)');
     grad.addColorStop(1, 'rgba(255,244,190,0)');
     ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(fx, 36, 90, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(fx, 32, 95, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff6cf';
-    ctx.beginPath(); ctx.arc(fx, 36, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(fx, 32, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2a3766';
+    ctx.fillRect(fx - 10, 24, 20, 4);
   }
 }
 
 export function drawPitch(ctx) {
   const { pitchX: px, pitchY: py, pitchW: pw, pitchH: ph } = VIEW;
-  // mowing stripes
+  // rooftop deck the pitch sits on
+  ctx.fillStyle = '#0b1130';
+  ctx.fillRect(px - 14, py - 16, pw + 28, ph + 32);
+  ctx.strokeStyle = '#26336e';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px - 14, py - 16, pw + 28, ph + 32);
+  // mowing stripes with a floodlight sheen across the middle
   for (let i = 0; i < 12; i++) {
-    ctx.fillStyle = i % 2 ? '#12805c' : '#0f7350';
+    ctx.fillStyle = i % 2 ? '#13855f' : '#0f7552';
     ctx.fillRect(px + (pw / 12) * i, py, pw / 12 + 1, ph);
   }
+  const sheen = ctx.createRadialGradient(px + pw / 2, py + ph / 2, 60, px + pw / 2, py + ph / 2, pw * 0.62);
+  sheen.addColorStop(0, 'rgba(255,255,230,0.13)');
+  sheen.addColorStop(0.55, 'rgba(255,255,230,0.04)');
+  sheen.addColorStop(1, 'rgba(0,0,10,0.16)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(px, py, pw, ph);
   ctx.strokeStyle = 'rgba(255,255,255,0.92)';
   ctx.lineWidth = 3;
   ctx.strokeRect(px, py, pw, ph);
@@ -230,17 +324,23 @@ function drawGoal(ctx, side) {
 
 function drawBoards(ctx) {
   const { pitchX: px, pitchY: py, pitchW: pw, pitchH: ph } = VIEW;
-  ctx.fillStyle = '#10142e';
-  ctx.fillRect(px - 6, py - 13, pw + 12, 11);
-  ctx.fillRect(px - 6, py + ph + 2, pw + 12, 11);
-  ctx.fillStyle = '#22c1f3';
-  ctx.font = '700 9px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (let i = 0; i < 6; i++) {
-    const tx = px + pw * (i + 0.5) / 6;
-    ctx.fillText('NEON LEAGUE', tx, py - 7.5);
-    ctx.fillText('ROOFTOP SOCCER', tx, py + ph + 7.5);
+  const ads = [
+    ['NEON LEAGUE', '#22c1f3'], ['ROOFTOP SOCCER', '#ff2e88'], ['FLOODLIGHT FINAL', '#ffd60a'],
+    ['NEON LEAGUE', '#2ee6a8'], ['ROOFTOP SOCCER', '#22c1f3'], ['FLOODLIGHT FINAL', '#ff2e88'],
+  ];
+  for (const by of [py - 13, py + ph + 2]) {
+    ctx.fillStyle = '#0a0f2c';
+    ctx.fillRect(px - 6, by, pw + 12, 11);
+    ads.forEach(([text, colour], i) => {
+      const tx = px + pw * (i + 0.5) / 6;
+      ctx.fillStyle = colour + '2e';
+      ctx.fillRect(px + (pw / 6) * i + 2, by + 1, pw / 6 - 4, 9);
+      ctx.fillStyle = colour;
+      ctx.font = '800 9px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, tx, by + 5.5);
+    });
   }
 }
 
@@ -275,7 +375,7 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   const runSwing = Math.sin(p.runPhase * 3.2) * clamp(p.speedNow / 6, 0, 1) * 5;
   const bob = Math.abs(Math.sin(p.runPhase * 3.2)) * clamp(p.speedNow / 6, 0, 1) * 1.6;
   ctx.translate(lean, -bob);
-  // legs + boots
+  // legs: skin, then kit-trim socks over the lower leg, then boots
   ctx.strokeStyle = p.spec.skin;
   ctx.lineWidth = 3.4;
   ctx.lineCap = 'round';
@@ -283,14 +383,24 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
   ctx.moveTo(-3.5, -13); ctx.lineTo(-3.5 + runSwing, -1);
   ctx.moveTo(3.5, -13); ctx.lineTo(3.5 - runSwing, -1);
   ctx.stroke();
+  ctx.strokeStyle = team.kitTrim;
+  ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  ctx.moveTo(-3.5 + runSwing * 0.55, -7); ctx.lineTo(-3.5 + runSwing, -1.5);
+  ctx.moveTo(3.5 - runSwing * 0.55, -7); ctx.lineTo(3.5 - runSwing, -1.5);
+  ctx.stroke();
   ctx.fillStyle = '#14141c';
   ctx.beginPath(); ctx.arc(-3.5 + runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(3.5 - runSwing, -1, 2.2, 0, Math.PI * 2); ctx.fill();
-  // shorts
+  // shorts with a trim side stripe
   ctx.fillStyle = team.shorts;
   roundRect(ctx, -7.5, -21, 15, 9, 2);
   ctx.fill();
-  // arms
+  ctx.fillStyle = team.kitTrim;
+  ctx.fillRect(-7.5, -13.6, 15, 1.8);
+  ctx.fillRect(-7.5, -21, 2, 9);
+  ctx.fillRect(5.5, -21, 2, 9);
+  // arms with trim cuffs
   ctx.strokeStyle = team.kit;
   ctx.lineWidth = 3.6;
   ctx.beginPath();
@@ -302,12 +412,24 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
     ctx.moveTo(7, -30); ctx.lineTo(10, -21 + runSwing * 0.5);
   }
   ctx.stroke();
-  // torso with kit + number
+  ctx.strokeStyle = team.kitTrim;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  if (celebrating || diving) {
+    ctx.moveTo(-11, -38); ctx.lineTo(-12, -40);
+    ctx.moveTo(11, -38); ctx.lineTo(12, -40);
+  } else {
+    ctx.moveTo(-9.4, -23 - runSwing * 0.5); ctx.lineTo(-10, -21 - runSwing * 0.5);
+    ctx.moveTo(9.4, -23 + runSwing * 0.5); ctx.lineTo(10, -21 + runSwing * 0.5);
+  }
+  ctx.stroke();
+  // torso with kit, chest band + big number
   ctx.fillStyle = team.kit;
   roundRect(ctx, -9, -35, 18, 16, 3.5);
   ctx.fill();
   ctx.fillStyle = team.kitTrim;
   ctx.fillRect(-9, -35, 18, 3);
+  ctx.fillRect(-9, -20.5, 18, 1.6);
   ctx.font = '900 13px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -349,14 +471,29 @@ export function drawPlayerFigure(ctx, p, team, opts = {}) {
 }
 
 export function drawBall(ctx, ball) {
-  // trail
-  for (let i = 0; i < ball.trail.length; i++) {
-    const tp = ball.trail[i];
-    const a = (i + 1) / ball.trail.length;
-    ctx.fillStyle = `rgba(255,255,255,${a * 0.28})`;
-    ctx.beginPath();
-    ctx.arc(toScreenX(tp.x), toScreenY(tp.y) - tp.z * 9, 2 + a * 3.5, 0, Math.PI * 2);
-    ctx.fill();
+  // radar trail: a tapering cyan-white streak through the recent positions,
+  // brightest at the ball, so shots and driven passes read at a glance
+  const pts = ball.trail;
+  if (pts.length > 1) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = i / pts.length;
+      const p0 = pts[i - 1], p1 = pts[i];
+      ctx.strokeStyle = `rgba(140,230,255,${a * 0.55})`;
+      ctx.lineWidth = 1 + a * 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(toScreenX(p0.x), toScreenY(p0.y) - p0.z * 9);
+      ctx.lineTo(toScreenX(p1.x), toScreenY(p1.y) - p1.z * 9);
+      ctx.stroke();
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const tp = pts[i];
+      const a = (i + 1) / pts.length;
+      ctx.fillStyle = `rgba(255,255,255,${a * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(toScreenX(tp.x), toScreenY(tp.y) - tp.z * 9, 1.6 + a * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   const bx = toScreenX(ball.x), by = toScreenY(ball.y);
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -461,6 +598,158 @@ export function drawEventFeed(ctx, match) {
     const text = ev.text.length > 38 ? ev.text.slice(0, 37) + '…' : ev.text;
     ctx.fillText(text, x + 46, ey);
   });
+}
+
+// ---- broadcast score bug -------------------------------------------------------
+// TV-style score bug, bottom-left: angled kit-colour bars, abbreviations, big
+// score digits, clock + half, difficulty segment, LIVE dot, and a stats strip
+// (possession + passes) so depth is visible on the cover frame.
+export function drawBroadcastBug(ctx, match) {
+  const [t0, t1] = match.teams;
+  const x = 16, y = VIEW.height - 104, w = 352, h = 58;
+  // glass panel with a slanted right edge
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w - 16, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  ctx.clip();
+  ctx.fillStyle = 'rgba(6,10,32,0.94)';
+  ctx.fillRect(x, y, w, h);
+  // team colour bars
+  ctx.fillStyle = t0.kit;
+  ctx.fillRect(x, y, 10, h / 2);
+  ctx.fillStyle = t1.kit;
+  ctx.fillRect(x, y + h / 2, 10, h / 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(x + 10, y + h / 2 - 0.5, w, 1);
+  ctx.restore();
+  ctx.strokeStyle = '#3d55a3';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w - 16, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  ctx.stroke();
+  // abbreviations + scores
+  ctx.textBaseline = 'middle';
+  [0, 1].forEach((i) => {
+    const ry = y + 15 + i * 29;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 17px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(match.teams[i].short, x + 18, ry);
+    ctx.font = '900 24px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(match.score[i]), x + 86, ry);
+  });
+  // clock block
+  ctx.fillStyle = '#ffd60a';
+  ctx.font = '900 21px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(match.clockLabel(), x + 112, y + 16);
+  ctx.fillStyle = '#b9cdf5';
+  ctx.font = '800 12px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(match.halfLabel(), x + 114, y + 39);
+  // LIVE dot + difficulty segment
+  ctx.fillStyle = '#ff5964';
+  ctx.beginPath();
+  ctx.arc(x + 196, y + 15, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('LIVE', x + 204, y + 15);
+  ctx.fillStyle = '#ffb703';
+  roundRect(ctx, x + 190, y + 30, 78, 17, 8);
+  ctx.fill();
+  ctx.fillStyle = '#1a1200';
+  ctx.font = '900 11px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(match.difficulty.label, x + 229, y + 39);
+  // tournament tag, right of the LIVE mark
+  ctx.fillStyle = '#8ecae6';
+  ctx.font = '800 10px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('NEON LEAGUE', x + 240, y + 15);
+  // stats strip under the bug: possession + passes, both teams
+  const sy = y + h + 6;
+  ctx.fillStyle = 'rgba(6,10,32,0.9)';
+  roundRect(ctx, x, sy, 330, 22, 6);
+  ctx.fill();
+  ctx.strokeStyle = '#2a3766';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const [s0, s1] = match.stats;
+  ctx.font = '700 11.5px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#b9cdf5';
+  ctx.fillText('POSS', x + 10, sy + 11);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${match.possessionShare(0)}%`, x + 50, sy + 11);
+  ctx.fillStyle = '#5a6ea8';
+  ctx.fillText('—', x + 84, sy + 11);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${match.possessionShare(1)}%`, x + 98, sy + 11);
+  ctx.fillStyle = '#b9cdf5';
+  ctx.fillText('PASSES', x + 140, sy + 11);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${s0.passesCompleted}/${s0.passes}`, x + 192, sy + 11);
+  ctx.fillStyle = '#5a6ea8';
+  ctx.fillText('—', x + 240, sy + 11);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${s1.passesCompleted}/${s1.passes}`, x + 254, sy + 11);
+}
+
+// ---- trophy --------------------------------------------------------------------
+export function drawTrophy(ctx, cx, cy, scale = 1) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  const gold = ctx.createLinearGradient(0, -46, 0, 34);
+  gold.addColorStop(0, '#ffe98a');
+  gold.addColorStop(0.5, '#ffc61a');
+  gold.addColorStop(1, '#c98a00');
+  ctx.fillStyle = gold;
+  // cup body
+  ctx.beginPath();
+  ctx.moveTo(-30, -44);
+  ctx.lineTo(30, -44);
+  ctx.lineTo(24, -8);
+  ctx.quadraticCurveTo(20, 12, 6, 16);
+  ctx.lineTo(-6, 16);
+  ctx.quadraticCurveTo(-20, 12, -24, -8);
+  ctx.closePath();
+  ctx.fill();
+  // handles
+  ctx.strokeStyle = '#e8a90c';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(-34, -30, 11, Math.PI * 0.4, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(34, -30, 11, Math.PI * 1.5, Math.PI * 0.6, true);
+  ctx.stroke();
+  // rim + star
+  ctx.fillStyle = '#fff3b0';
+  ctx.fillRect(-32, -48, 64, 6);
+  ctx.fillStyle = '#8a5a00';
+  ctx.font = '900 22px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', 0, -22);
+  // stem + base
+  ctx.fillStyle = gold;
+  ctx.fillRect(-4, 16, 8, 10);
+  ctx.fillStyle = '#5a3d00';
+  ctx.fillRect(-18, 26, 36, 7);
+  ctx.fillStyle = '#ffd60a';
+  ctx.font = '800 7px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('NEON LEAGUE', 0, 30);
+  ctx.restore();
 }
 
 export function drawPhaseBanner(ctx, text, sub) {

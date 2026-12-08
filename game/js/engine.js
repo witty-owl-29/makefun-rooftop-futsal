@@ -126,7 +126,7 @@ export function stepBallPhysics(ball, dt) {
 
 function pushTrail(ball) {
   ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
-  if (ball.trail.length > 14) ball.trail.shift();
+  if (ball.trail.length > 24) ball.trail.shift();
 }
 
 // Long sides are rooftop boards: the ball banks back into play.

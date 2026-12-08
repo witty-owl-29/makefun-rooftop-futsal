@@ -1,6 +1,6 @@
 // Screens and panels: difficulty select, tactics board, full-time with the bracket,
 // and the shootout HUD. Drawn over the same rooftop scene the match uses.
-import { VIEW, drawPlayerFigure, drawCrowd, drawCrowdBanner, toScreenX, toScreenY } from './render.js';
+import { VIEW, drawPlayerFigure, drawCrowd, drawCrowdBanner, drawTrophy, toScreenX, toScreenY } from './render.js';
 import { DIFFICULTIES } from './difficulty.js';
 import { FORMATIONS, teamRatings } from './teams.js';
 import { PITCH } from './engine.js';
@@ -263,26 +263,39 @@ export function drawShootoutHud(ctx, match) {
   }
 }
 
-export function drawFullTimeScreen(ctx, match, bracket, specsById) {
+export function drawFullTimeScreen(ctx, match, bracket, specsById, crowd = null, t = 0) {
   const [a, b] = match.score;
   const winner = match.matchWinner();
-  panel(ctx, 90, 60, 1100, 480);
-  ctx.fillStyle = '#ffd60a';
-  ctx.font = '900 44px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const title = bracket && bracket.champion
-    ? `CHAMPIONS — ${specsById[bracket.champion].name.toUpperCase()}`
-    : 'FULL TIME';
-  ctx.fillText(title, VIEW.width / 2, 104);
+  const champion = bracket && bracket.champion ? specsById[bracket.champion] : null;
+  // celebrating crowd behind the panel edges
+  if (crowd) drawCrowd(ctx, crowd, 'celebrate', t);
+  if (champion) drawCrowdBanner(ctx, `${champion.name.toUpperCase()} — NEON LEAGUE CHAMPIONS`);
+  panel(ctx, 120, 76, 1040, 472, 'rgba(8,14,40,0.94)');
+  if (champion) {
+    drawTrophy(ctx, VIEW.width / 2, 208, 1.0);
+    ctx.fillStyle = '#ffd60a';
+    ctx.font = '900 46px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CHAMPIONS', VIEW.width / 2, 110);
+    ctx.fillStyle = champion.kit;
+    ctx.font = '900 34px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(champion.name.toUpperCase(), VIEW.width / 2, 142);
+  } else {
+    ctx.fillStyle = '#ffd60a';
+    ctx.font = '900 44px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FULL TIME', VIEW.width / 2, 128);
+  }
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 54px "Segoe UI", Arial, sans-serif';
+  ctx.font = '900 40px "Segoe UI", Arial, sans-serif';
   const pens = match.shootout ? ` · PENS ${match.shootoutScore()[0]}–${match.shootoutScore()[1]}` : '';
-  ctx.fillText(`${match.teams[0].short} ${a} – ${b} ${match.teams[1].short}${pens}`, VIEW.width / 2, 158);
+  ctx.fillText(`${match.teams[0].short} ${a} – ${b} ${match.teams[1].short}${pens}`, VIEW.width / 2, champion ? 262 : 176);
   if (winner >= 0) {
-    ctx.font = '700 18px "Segoe UI", Arial, sans-serif';
+    ctx.font = '700 17px "Segoe UI", Arial, sans-serif';
     ctx.fillStyle = '#8ecae6';
-    ctx.fillText(`${match.teams[winner].name} win on ${match.difficulty.label} difficulty`, VIEW.width / 2, 192);
+    ctx.fillText(`${match.teams[winner].name} win the final on ${match.difficulty.label} difficulty`, VIEW.width / 2, champion ? 292 : 206);
   }
   // scorers
   ctx.font = '600 14px "Segoe UI", Arial, sans-serif';
@@ -290,12 +303,12 @@ export function drawFullTimeScreen(ctx, match, bracket, specsById) {
   const scorerText = match.scorers.length
     ? match.scorers.map((s) => `${s.name} ${s.minute}'`).join(' · ')
     : 'No goals — defences on top.';
-  ctx.fillText(scorerText, VIEW.width / 2, 220);
-  drawStatsTable(ctx, match, 360, 252);
-  if (bracket) drawBracketStrip(ctx, bracket, specsById, 150, 386, 980);
+  ctx.fillText(scorerText, VIEW.width / 2, champion ? 316 : 232);
+  drawStatsTable(ctx, match, 380, champion ? 332 : 262);
+  if (bracket) drawBracketStrip(ctx, bracket, specsById, 165, champion ? 428 : 396, 950);
   ctx.fillStyle = '#b9cdf5';
   ctx.font = '700 15px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('ENTER — NEXT MATCH · R — REMATCH', VIEW.width / 2, 516);
+  ctx.fillText('ENTER — NEXT MATCH · R — REMATCH', VIEW.width / 2, 538);
 }
 
 export function drawPauseHint(ctx) {

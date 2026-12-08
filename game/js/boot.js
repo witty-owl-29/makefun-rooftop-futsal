@@ -7,7 +7,7 @@ import { DIFFICULTIES, difficultyById } from './difficulty.js';
 import { Match, makeBracket, advanceBracket } from './match.js';
 import { PITCH, TICK } from './engine.js';
 import { makeInput } from './input.js';
-import { buildCrowd, drawRooftop, drawPitch, drawCrowd, drawCrowdBanner, drawPlayerFigure, drawBall, drawPassArrow, drawShotPowerMeter, drawConfetti, drawMomentumBar, drawEventFeed, drawPhaseBanner, VIEW } from './render.js';
+import { buildCrowd, drawRooftop, drawPitch, drawCrowd, drawCrowdBanner, drawPlayerFigure, drawBall, drawPassArrow, drawShotPowerMeter, drawConfetti, drawMomentumBar, drawEventFeed, drawPhaseBanner, drawBroadcastBug, VIEW } from './render.js';
 import { drawDifficultySelect, drawTacticsBoard, drawFullTimeScreen, drawShootoutHud, drawBracketStrip, drawPauseHint } from './ui.js';
 import { playWhistle, playKick, playCrowdCheer } from './audio.js';
 
@@ -45,6 +45,7 @@ function startMatch(aId, bId, matchSeed) {
   });
   state.crowd = buildCrowd(makeRng(matchSeed ^ 0x51ab), state.match.teams);
   state.screen = 'match';
+  state.hideBug = false;
   state.lastPhase = '';
   state.lastEventCount = 0;
 }
@@ -81,10 +82,12 @@ function syncDomHud() {
   const m = state.match;
   const onDifficulty = state.screen === 'difficulty';
   const inShootout = m && (m.phase === 'shootout' || m.phase === 'shootout-end');
-  document.getElementById('scoreboard').style.display = onDifficulty ? 'none' : '';
-  document.getElementById('clock').style.display = onDifficulty ? 'none' : '';
-  document.getElementById('difficulty-chip').style.display = onDifficulty ? 'none' : '';
-  document.getElementById('controls-hint').style.display = (onDifficulty || inShootout) ? 'none' : '';
+  // Score, clock and difficulty live in the canvas broadcast bug now; the DOM
+  // chips stay hidden so the two never double up.
+  document.getElementById('scoreboard').style.display = 'none';
+  document.getElementById('clock').style.display = 'none';
+  document.getElementById('difficulty-chip').style.display = 'none';
+  document.getElementById('controls-hint').style.display = (onDifficulty || inShootout || state.screen === 'fulltime' || state.hideBug) ? 'none' : '';
   if (!m) return;
   document.getElementById('scoreboard').textContent =
     `${m.teams[0].short} ${m.score[0]} – ${m.score[1]} ${m.teams[1].short}`;
@@ -114,7 +117,8 @@ function drawMatch() {
   drawBall(ctx, m.ball);
   drawConfetti(ctx, m.particles);
   if (m.shotCharge > 0.03 && m.controlled) drawShotPowerMeter(ctx, m.controlled, m.shotCharge);
-  if (m.phase !== 'shootout' && m.phase !== 'shootout-end') {
+  if (!state.hideBug) drawBroadcastBug(ctx, m);
+  if (!state.hideBug && m.phase !== 'shootout' && m.phase !== 'shootout-end') {
     drawMomentumBar(ctx, m.momentum, m.teams);
     drawEventFeed(ctx, m);
   }
@@ -171,9 +175,21 @@ function stageCover() {
     { minute: "58'", text: 'Yellow card for C. Varga after that late challenge.' },
   ];
   m.stats[1].yellows = 1;
+  // depth proof for the broadcast bug's stats strip: a real second-half ledger
+  m.stats[0].possessionTicks = 5400; m.stats[1].possessionTicks = 4600;
+  m.stats[0].passes = 214; m.stats[0].passesCompleted = 186;
+  m.stats[1].passes = 198; m.stats[1].passesCompleted = 161;
+  m.stats[0].shots = 9; m.stats[0].shotsOnTarget = 5;
+  m.stats[1].shots = 7; m.stats[1].shotsOnTarget = 3;
   for (let i = 0; i < 12; i++) m.step({ mx: 1, my: -0.35, sprint: true });
   m.ball.owner = carrier;
   m.controlled = carrier;
+  // radar trail behind the carrier's dribble run
+  m.ball.trail = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    m.ball.trail.push({ x: carrier.x - 9 + 9 * t, y: carrier.y + 3.2 - 3.2 * t, z: 0 });
+  }
   m.passAim = { x: winger.x, y: winger.y, player: winger };
   m.crowdMood = 'calm';
   m.crowdT = 1.4;
@@ -207,8 +223,8 @@ function stageGoal() {
   m.ball.owner = null;
   m.ball.x = 106.4; m.ball.y = 37.5; m.ball.z = 0.4;
   m.ball.trail = [];
-  for (let i = 0; i <= 10; i++) {
-    const t = i / 10;
+  for (let i = 0; i <= 18; i++) {
+    const t = i / 18;
     m.ball.trail.push({ x: 90.6 + (106.4 - 90.6) * t, y: 37 + (37.5 - 37) * t, z: Math.sin(t * Math.PI) * 0.8 });
   }
   m.scorers = [
@@ -221,6 +237,11 @@ function stageGoal() {
     { minute: "70'", text: 'GOAL! B. Kato finds the corner — the rooftop erupts!' },
     { minute: "67'", text: 'Save by E. Brandt! Strong wrists at the near post.' },
   ];
+  m.stats[0].possessionTicks = 5600; m.stats[1].possessionTicks = 4400;
+  m.stats[0].passes = 246; m.stats[0].passesCompleted = 212;
+  m.stats[1].passes = 221; m.stats[1].passesCompleted = 178;
+  m.stats[0].shots = 11; m.stats[0].shotsOnTarget = 6;
+  m.stats[1].shots = 8; m.stats[1].shotsOnTarget = 4;
   m.phase = 'goal';
   m.phaseT = 0.5;
   m.crowdMood = 'celebrate';
@@ -229,12 +250,12 @@ function stageGoal() {
   for (let i = 0; i < 8; i++) m.stepParticles();
 }
 
-function stagePenalties() {
+function stageChampions() {
   startMatch('NEON', 'FLOD', seed);
   const m = state.match;
-  // Bracket: human club reached the final; QF and SF ties are filled in.
+  // Bracket complete: the final finished 2–2 and NEON took the shootout 4–3.
   state.bracket = makeBracket(['NEON', 'VIO', 'SKY', 'MNT', 'FLOD', 'CRM', 'GLD', 'WHT']);
-  const tie = (a, b, scoreA, scoreB, winner) => ({ a, b, scoreA, scoreB, pensA: null, pensB: null, winner });
+  const tie = (a, b, scoreA, scoreB, winner, pensA = null, pensB = null) => ({ a, b, scoreA, scoreB, pensA, pensB, winner });
   state.bracket.rounds[0].ties = [
     tie('NEON', 'VIO', 3, 1, 'NEON'),
     tie('SKY', 'MNT', 1, 2, 'MNT'),
@@ -245,8 +266,8 @@ function stagePenalties() {
     tie('NEON', 'MNT', 2, 0, 'NEON'),
     tie('FLOD', 'WHT', 2, 1, 'FLOD'),
   ];
-  const fin = state.bracket.rounds[2].ties[0];
-  fin.a = 'NEON'; fin.b = 'FLOD'; fin.scoreA = 2; fin.scoreB = 2;
+  state.bracket.rounds[2].ties = [tie('NEON', 'FLOD', 2, 2, 'NEON', 4, 3)];
+  state.bracket.champion = 'NEON';
   m.score = [2, 2];
   m.half = 2;
   m.clockSec = 90;
@@ -256,50 +277,55 @@ function stagePenalties() {
     { name: 'J. Marlowe', teamIndex: 0, minute: 67 },
     { name: 'P. Novak', teamIndex: 1, minute: 84 },
   ];
+  m.stats[0].possessionTicks = 5200; m.stats[1].possessionTicks = 4800;
+  m.stats[0].passes = 268; m.stats[0].passesCompleted = 231;
+  m.stats[1].passes = 244; m.stats[1].passesCompleted = 205;
+  m.stats[0].shots = 12; m.stats[0].shotsOnTarget = 6;
+  m.stats[1].shots = 10; m.stats[1].shotsOnTarget = 5;
+  m.stats[0].saves = 4; m.stats[1].saves = 4;
+  m.stats[0].corners = 5; m.stats[1].corners = 4;
+  m.stats[0].fouls = 7; m.stats[1].fouls = 9;
+  m.stats[0].yellows = 1; m.stats[1].yellows = 2;
   m.startShootout();
   const s = m.shootout;
-  s.kicks = [[true, true, false, true], [true, false, true, true]];
-  s.takerIndex = [4, 4];
-  s.turn = 0;
-  m.setupShootoutKick();
-  s.taker = m.players.find((p) => p.teamIndex === 0 && p.number === 9);
-  s.taker.x = PITCH.length - PITCH.penaltySpot - 1.2;
-  s.taker.y = PITCH.width / 2;
-  s.taker.facing = 0;
-  s.keeper.x = PITCH.length - 0.6;
-  s.keeper.y = PITCH.width / 2;
-  s.phase = 'aim';
-  s.phaseT = 0.6;
-  m.crowdMood = 'tense';
-  m.crowdT = 1.3;
+  s.kicks = [[true, true, false, true, true], [true, false, true, true, false]];
+  s.winner = 0;
+  s.phase = 'done';
+  m.phase = 'fulltime';
+  m.phaseT = 1.6;
+  // winners celebrate around the centre spot; crowd in full voice
+  const byNum = (team, n) => m.players.find((p) => p.teamIndex === team && p.number === n);
+  const spots = [[9, 56, 30], [7, 50, 38], [10, 60, 40], [8, 52, 26], [2, 62, 32], [4, 48, 33]];
+  for (const [n, x, y] of spots) {
+    const p = byNum(0, n);
+    p.x = x; p.y = y; p.celebrateT = 2.4; p.facing = 0;
+  }
+  m.ball.owner = null;
+  m.ball.x = PITCH.length / 2; m.ball.y = PITCH.width / 2; m.ball.z = 0;
+  m.crowdMood = 'celebrate';
+  m.crowdT = 1.1;
+  m.spawnConfetti(54, 32);
+  m.spawnConfetti(46, 36);
+  for (let i = 0; i < 10; i++) m.stepParticles();
   m.events = [
+    { minute: "90'", text: 'NEON win the shootout 4–3 — champions!' },
     { minute: "90'", text: 'Full-time: 2–2. We go to penalties!' },
-    { minute: "84'", text: 'GOAL! P. Novak finds the corner — the rooftop erupts!' },
   ];
 }
 
 function renderShot() {
   if (shot === 'difficulty') {
+    drawRooftop(ctx, state.menuT);
     drawDifficultySelect(ctx, {
       teams: [specsById.NEON, specsById.FLOD],
       selected: state.selectedDifficulty,
       crowd: state.crowd,
       t: state.menuT,
     });
-  } else if (shot === 'penalties') {
+  } else if (shot === 'champions') {
+    state.hideBug = true;
     drawMatch();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 24px "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('FULL TIME 2–2 — FINAL DECIDED FROM THE SPOT', VIEW.width / 2, 296);
-    ctx.fillStyle = 'rgba(8,14,40,0.92)';
-    ctx.beginPath();
-    ctx.roundRect(140, 392, 1000, 128, 12);
-    ctx.fill();
-    ctx.strokeStyle = '#35508f';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    drawBracketStrip(ctx, state.bracket, specsById, 165, 404, 950);
+    drawFullTimeScreen(ctx, state.match, state.bracket, specsById, state.crowd, state.match.crowdT);
   } else {
     drawMatch();
   }
@@ -415,6 +441,7 @@ function frame(now) {
       startMatch(state.currentTie.a, state.currentTie.b, seed);
       playWhistle();
     }
+    drawRooftop(ctx, state.menuT);
     drawDifficultySelect(ctx, {
       teams: [specsById[state.currentTie.a], specsById[state.currentTie.b]],
       selected: state.selectedDifficulty,
@@ -448,8 +475,9 @@ function frame(now) {
     drawMatch();
     drawTacticsBoard(ctx, m);
   } else if (state.screen === 'fulltime') {
+    state.hideBug = true;
     drawMatch();
-    drawFullTimeScreen(ctx, m, state.bracket, specsById);
+    drawFullTimeScreen(ctx, m, state.bracket, specsById, state.crowd, m.crowdT);
     if (intent.confirmPressed) {
       const next = nextHumanTie();
       if (next) {
@@ -466,7 +494,7 @@ if (params.get('autotest') === '1') {
   if (shot === 'cover') stageCover();
   else if (shot === 'difficulty') stageDifficulty();
   else if (shot === 'goal') stageGoal();
-  else if (shot === 'penalties') stagePenalties();
+  else if (shot === 'champions') stageChampions();
   renderShot();
   window.__shotReady = true;
 } else {
