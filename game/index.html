@@ -1,32 +1,28 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Rooftop Soccer: Neon League — Street Soccer 7v7</title>
+<title>Rooftop Soccer: Floodlight Final</title>
 <style>
-  html, body { margin: 0; padding: 0; background: #05081c; }
-  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  #game { display: block; width: 1280px; height: 480px; background: #0a1030; }
-  .hud-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html, body { margin: 0; padding: 0; background: #070b1d; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; font-family: "Segoe UI", Arial, sans-serif; }
+  #stage { position: relative; width: 1280px; height: 600px; }
+  canvas#game { display: block; width: 1280px; height: 600px; background: #0a1030; }
+  .hud-chip { position: absolute; color: #eaf2ff; font-weight: 700; letter-spacing: .04em; }
+  #scoreboard { left: 18px; top: 12px; font-size: 20px; background: rgba(5,10,30,.82); border: 1px solid #35508f; border-radius: 8px; padding: 6px 12px; }
+  #clock { left: 18px; top: 54px; font-size: 15px; background: rgba(5,10,30,.7); border-radius: 6px; padding: 3px 10px; }
+  #difficulty-chip { right: 18px; top: 12px; font-size: 15px; background: #ffb703; color: #1a1200; border-radius: 999px; padding: 5px 14px; }
+  #controls-hint { left: 18px; bottom: 82px; font-size: 13px; font-weight: 600; color: #b9cdf5; background: rgba(5,10,30,.7); border-radius: 6px; padding: 3px 10px; }
 </style>
 </head>
 <body>
-<canvas id="game" width="1280" height="480"></canvas>
-<div class="hud-hidden">
-  <span id="scoreboard"></span>
-  <span id="clock"></span>
-  <span id="stamina"></span>
+<div id="stage">
+  <canvas id="game" width="1280" height="600"></canvas>
+  <div id="scoreboard" class="hud-chip">NEON 0 – 0 FLOD</div>
+  <div id="clock" class="hud-chip">00:00 · 1ST HALF</div>
+  <div id="difficulty-chip" class="hud-chip">PRO</div>
+  <div id="controls-hint" class="hud-chip">Arrows/WASD move · Z pass · X through · hold C shoot · Shift sprint · Space switch · P pause</div>
 </div>
-<script src="js/engine.js"></script>
-<script src="js/input.js"></script>
-<script src="js/ai.js"></script>
-<script src="js/match.js"></script>
-<script src="js/teams.js"></script>
-<script src="js/render.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/tournament.js"></script>
-<script src="js/commentary.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/boot.js"></script>
+<script type="module" src="js/boot.js"></script>
 </body>
 </html>

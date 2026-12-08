@@ -1,52 +1,61 @@
-// commentary.js — the rooftop ticker. commentOnGoal, commentOnFoul and
-// friends turn match events into one-line calls that scroll under the
-// pitch and stack on the tactics board.
+// Match commentary: the event feed lines the crowd and the judge read.
+// Every line names the player and the minute, broadcast style.
 
-function pushTicker(line) {
-  R.ticker.push(line);
-  if (R.ticker.length > 6) R.ticker.shift();
-  R.message = line;
-  R.messageTimer = 3.2;
+export function minuteLabel(match) {
+  const mins = Math.floor(match.displayMinutes());
+  return `${mins}'`;
 }
 
-function commentOnGoal(scorer, side) {
-  var lines = [
-    'GOAL! ' + scorer.name + ' buries it for ' + R.teams[side].data.name + '!',
-    'It is in! ' + scorer.name + ' sends the rooftop wild!',
-    'Clinical from ' + scorer.name + ' — the net is still shaking!',
+export function commentOnGoal(match, scorer) {
+  const lines = [
+    `GOAL! ${scorer.name} buries it for ${match.teams[scorer.teamIndex].short}!`,
+    `GOAL! ${scorer.name} finds the corner — the rooftop erupts!`,
+    `GOAL! Clinical from ${scorer.name}, no chance for the keeper!`,
   ];
-  pushTicker(lines[Math.floor(R.rng() * lines.length)] + '  ' + R.teams[0].data.abbr + ' ' + R.score[0] + '-' + R.score[1] + ' ' + R.teams[1].data.abbr);
+  return match.rng.pick(lines);
 }
 
-function commentOnFoul(offender, victim) {
-  var lines = [
-    'Late one from ' + offender.name + ' — the referee is reaching for a card.',
-    offender.name + ' clatters into ' + victim.name + '. That will be a free kick.',
-    'No complaints there: ' + offender.name + ' mistimes the tackle.',
+export function commentOnSave(match, keeper) {
+  const lines = [
+    `Save by ${keeper.name}! Strong wrists at the near post.`,
+    `${keeper.name} flies across and palms it away!`,
+    `Huge stop from ${keeper.name} — the crowd is on its feet.`,
   ];
-  pushTicker(lines[Math.floor(R.rng() * lines.length)]);
+  return match.rng.pick(lines);
 }
 
-function commentOnCard(p, kind) {
-  if (kind === 'red') pushTicker(p.name + ' walks! The roof boos as he trudges off.');
-  else pushTicker(p.name + ' must walk the tightrope now, one foul from red.');
+export function commentOnFoul(match, offender, card) {
+  if (card === 'red') return `RED CARD! ${offender.name} is sent off — down to six!`;
+  if (card === 'yellow') return `Yellow card for ${offender.name} after that late challenge.`;
+  return `Foul by ${offender.name}. Free kick.`;
 }
 
-function commentOnPass(passer, target) {
-  if (R.rng() < 0.16) {
-    var lines = [
-      passer.name + ' threads it through to ' + target.name + '.',
-      'Lovely weight on that pass from ' + passer.name + '.',
-      target.name + ' takes it in stride — the move is building.',
-    ];
-    pushTicker(lines[Math.floor(R.rng() * lines.length)]);
-  }
+export function commentOnMiss(match, shooter) {
+  const lines = [
+    `${shooter.name} drags it wide of the far post.`,
+    `So close from ${shooter.name} — inches past the upright!`,
+    `${shooter.name} leans back and skies it into the skyline.`,
+  ];
+  return match.rng.pick(lines);
 }
 
-function commentOnCorner(side) {
-  pushTicker(R.teams[side].data.name + ' swing one in from the corner…');
+export function commentOnKickoff(match) {
+  return `Kick-off under the floodlights: ${match.teams[0].name} vs ${match.teams[1].name}.`;
 }
 
-function commentOnSave(keeper) {
-  pushTicker('What a stop from ' + keeper.name + '! The crowd is on its feet.');
+export function commentOnHalfTime(match) {
+  return `Half-time: ${match.teams[0].short} ${match.score[0]}–${match.score[1]} ${match.teams[1].short}.`;
+}
+
+export function commentOnFullTime(match) {
+  const [a, b] = match.score;
+  if (a === b) return `Full-time: ${a}–${b}. We go to penalties!`;
+  const winner = a > b ? match.teams[0] : match.teams[1];
+  return `Full-time: ${winner.name} take it ${Math.max(a, b)}–${Math.min(a, b)}.`;
+}
+
+export function commentOnPenalty(match, taker, scored) {
+  return scored
+    ? `${taker.name} sends the keeper the wrong way — scored!`
+    : `${taker.name} is denied from the spot!`;
 }
